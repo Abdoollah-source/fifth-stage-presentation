@@ -1,4 +1,13 @@
 import * as THREE from 'three'
+import { TransformControls } from 'three/addons/controls/TransformControls.js'
+
+// Reusable math objects (no per-frame allocations)
+const _raycaster = new THREE.Raycaster()
+const _pointer = new THREE.Vector2()
+const _tempNormal = new THREE.Vector3()
+const _tempPos = new THREE.Vector3()
+const _tempTarget = new THREE.Vector3()
+const _tempUp = new THREE.Vector3()
 
 function createPanelNumberTexture(number, w, h, { renderer } = {}) {
   const maxDim = 1024
@@ -186,14 +195,56 @@ function createSlideTextTexture(entry, w, h, { sharpness = 1.0, renderer } = {})
   return texture
 }
 
-export function createSlidePanels({ slides, terrain, camera, homePos, scene, renderer, initialBrightness = 1.25, initialSharpness = 1.0 }) {
+export function createSlidePanels({
+  slides,
+  terrain,
+  camera,
+  homePos,
+  scene,
+  renderer,
+  controls,
+  flyTo,
+  initialBrightness = 1.25,
+  initialSharpness = 1.0,
+}) {
   const group = new THREE.Group()
   const panels = []
   let currentMode = 'edit'
+  let selectedPanelIndex = -1
+  let hasUnsavedChanges = false
+  let currentBrightness = initialBrightness
+  let currentSharpness = initialSharpness
 
+  // Setup TransformControls
+  const transformControls = new TransformControls(camera, renderer.domElement)
+  transformControls.size = 0.8
+  const tcHelper = transformControls.getHelper()
+  if (scene) {
+    scene.add(tcHelper)
+  }
+
+  let isGizmoDragging = false
+  transformControls.addEventListener('dragging-changed', (event) => {
+    isGizmoDragging = event.value
+    if (controls) {
+      controls.enabled = !event.value
+    }
+  })
+
+  // Sync orientation according to specifications:
+  // Euler order 'YXZ': rotY = yaw (vertical), rotX = pitch, rotZ = roll
   function updateFacing(mesh, entry, index) {
-    if (entry.yaw !== undefined && entry.yaw !== null) {
-      mesh.rotation.set(0, THREE.MathUtils.degToRad(entry.yaw), 0)
+    mesh.rotation.order = 'YXZ'
+    if (entry.rotX !== undefined || entry.rotY !== undefined || entry.rotZ !== undefined) {
+      const rx = THREE.MathUtils.degToRad(entry.rotX || 0)
+      const ry = THREE.MathUtils.degToRad(entry.rotY || 0)
+      const rz = THREE.MathUtils.degToRad(entry.rotZ || 0)
+      mesh.rotation.set(rx, ry, rz, 'YXZ')
+    } else if (entry.yaw !== undefined && entry.yaw !== null) {
+      mesh.rotation.set(0, THREE.MathUtils.degToRad(entry.yaw), 0, 'YXZ')
+      entry.rotX = 0
+      entry.rotY = entry.yaw
+      entry.rotZ = 0
     } else {
       let targetX, targetZ
       if (index === 0) {
@@ -204,10 +255,14 @@ export function createSlidePanels({ slides, terrain, camera, homePos, scene, ren
         targetZ = slides[index - 1].z
       }
       mesh.lookAt(targetX, mesh.position.y, targetZ)
+      mesh.rotation.reorder('YXZ')
+      entry.rotX = 0
+      entry.rotY = Number(THREE.MathUtils.radToDeg(mesh.rotation.y).toFixed(2)) || 0
+      entry.rotZ = 0
     }
   }
 
-  slides.forEach((entry, index) => {
+  function createSinglePanel(entry, index) {
     const geo = new THREE.PlaneGeometry(entry.w, entry.h)
 
     // Edit texture: large centered number
@@ -216,41 +271,49 @@ export function createSlidePanels({ slides, terrain, camera, homePos, scene, ren
     // Present texture: title + bullets if provided, otherwise number
     const hasContent = Boolean(entry.title || (entry.bullets && entry.bullets.length > 0))
     const presentTexture = hasContent
-      ? createSlideTextTexture(entry, entry.w, entry.h, { sharpness: initialSharpness, renderer })
+      ? createSlideTextTexture(entry, entry.w, entry.h, { sharpness: currentSharpness, renderer })
       : editTexture
 
-    // Edit mode default: semi-transparent fill, fog disabled, double-sided
     const mat = new THREE.MeshBasicMaterial({
-      map: editTexture,
+      map: currentMode === 'present' ? presentTexture : editTexture,
       side: THREE.DoubleSide,
       fog: false,
-      transparent: true,
-      opacity: 0.65,
+      transparent: currentMode !== 'present',
+      opacity: currentMode === 'present' ? 1.0 : 0.65,
     })
-    mat.color.setScalar(initialBrightness)
+    mat.color.setScalar(currentBrightness)
 
     const mesh = new THREE.Mesh(geo, mat)
+    mesh.rotation.order = 'YXZ'
 
-    // Bright outline for edit mode (project accent color)
+    // Outline for panel
     const edges = new THREE.EdgesGeometry(geo)
     const outlineMat = new THREE.LineBasicMaterial({
       color: 0xff4d00,
       linewidth: 2,
       fog: false,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.5,
     })
     const outline = new THREE.LineSegments(edges, outlineMat)
+    outline.visible = currentMode !== 'present'
     mesh.add(outline)
 
-    // Position panel height = terrain.sample(x, z) + lift
-    const groundH = terrain.sample(entry.x, entry.z)
-    mesh.position.set(entry.x, groundH + entry.lift, entry.z)
+    // Position: ground-relative vs absolute
+    if (entry.yAbsolute === true) {
+      const worldY = entry.y !== undefined ? entry.y : (terrain.sample(entry.x, entry.z) + (entry.lift || 3.0))
+      entry.y = worldY
+      mesh.position.set(entry.x, worldY, entry.z)
+    } else {
+      const lift = entry.lift !== undefined ? entry.lift : 3.0
+      entry.lift = lift
+      const groundH = terrain.sample(entry.x, entry.z)
+      mesh.position.set(entry.x, groundH + lift, entry.z)
+    }
 
     updateFacing(mesh, entry, index)
 
-    group.add(mesh)
-    panels.push({
+    return {
       entry,
       index,
       mesh,
@@ -258,13 +321,324 @@ export function createSlidePanels({ slides, terrain, camera, homePos, scene, ren
       outline,
       editTexture,
       presentTexture,
-    })
+    }
+  }
+
+  slides.forEach((entry, index) => {
+    const p = createSinglePanel(entry, index)
+    panels.push(p)
+    group.add(p.mesh)
   })
 
   if (scene) {
     scene.add(group)
   }
 
+  // --- GUI Sync & State ---
+  let fSelected = null
+  let guiControllers = {}
+  const panelProxy = {
+    x: 0,
+    y: 0,
+    z: 0,
+    rotX: 0,
+    rotY: 0,
+    rotZ: 0,
+    w: 8,
+    h: 4.5,
+    yAbsolute: false,
+  }
+
+  function syncGuiFromSelected() {
+    if (selectedPanelIndex < 0 || selectedPanelIndex >= panels.length) return
+    const p = panels[selectedPanelIndex]
+    const entry = p.entry
+    const mesh = p.mesh
+
+    panelProxy.x = Number(mesh.position.x.toFixed(2)) || 0
+    panelProxy.z = Number(mesh.position.z.toFixed(2)) || 0
+    panelProxy.yAbsolute = Boolean(entry.yAbsolute)
+    if (entry.yAbsolute) {
+      panelProxy.y = Number(mesh.position.y.toFixed(2)) || 0
+    } else {
+      const groundH = terrain.sample(entry.x, entry.z)
+      panelProxy.y = Number((entry.lift !== undefined ? entry.lift : mesh.position.y - groundH).toFixed(2)) || 0
+    }
+    panelProxy.rotX = Number(THREE.MathUtils.radToDeg(mesh.rotation.x).toFixed(1)) || 0
+    panelProxy.rotY = Number(THREE.MathUtils.radToDeg(mesh.rotation.y).toFixed(1)) || 0
+    panelProxy.rotZ = Number(THREE.MathUtils.radToDeg(mesh.rotation.z).toFixed(1)) || 0
+    panelProxy.w = Number(entry.w) || 8
+    panelProxy.h = Number(entry.h) || 4.5
+
+    for (const key of Object.keys(guiControllers)) {
+      if (guiControllers[key]) guiControllers[key].updateDisplay()
+    }
+  }
+
+  function updatePanelGeometry(p) {
+    p.mesh.geometry.dispose()
+    p.mesh.geometry = new THREE.PlaneGeometry(p.entry.w, p.entry.h)
+    p.outline.geometry.dispose()
+    p.outline.geometry = new THREE.EdgesGeometry(p.mesh.geometry)
+
+    p.editTexture.dispose()
+    p.editTexture = createPanelNumberTexture(p.entry.n, p.entry.w, p.entry.h, { renderer })
+    if (p.presentTexture && p.presentTexture !== p.editTexture) {
+      p.presentTexture.dispose()
+    }
+    const hasContent = Boolean(p.entry.title || (p.entry.bullets && p.entry.bullets.length > 0))
+    p.presentTexture = hasContent
+      ? createSlideTextTexture(p.entry, p.entry.w, p.entry.h, { sharpness: currentSharpness, renderer })
+      : p.editTexture
+    p.material.map = currentMode === 'present' ? p.presentTexture : p.editTexture
+    p.material.needsUpdate = true
+  }
+
+  // Write changes from TransformControls back into the slide's data
+  transformControls.addEventListener('change', () => {
+    if (!transformControls.object || selectedPanelIndex < 0) return
+    const p = panels[selectedPanelIndex]
+    if (!p || p.mesh !== transformControls.object) return
+
+    const mesh = p.mesh
+    const entry = p.entry
+
+    entry.x = Number(mesh.position.x.toFixed(3)) || 0
+    entry.z = Number(mesh.position.z.toFixed(3)) || 0
+    if (entry.yAbsolute) {
+      entry.y = Number(mesh.position.y.toFixed(3)) || 0
+    } else {
+      const groundH = terrain.sample(entry.x, entry.z)
+      entry.lift = Number((mesh.position.y - groundH).toFixed(3)) || 0
+    }
+
+    entry.rotX = Number(THREE.MathUtils.radToDeg(mesh.rotation.x).toFixed(2)) || 0
+    entry.rotY = Number(THREE.MathUtils.radToDeg(mesh.rotation.y).toFixed(2)) || 0
+    entry.rotZ = Number(THREE.MathUtils.radToDeg(mesh.rotation.z).toFixed(2)) || 0
+
+    syncGuiFromSelected()
+    hasUnsavedChanges = true
+  })
+
+  function selectPanel(index) {
+    if (index < 0 || index >= panels.length) return
+    if (selectedPanelIndex >= 0 && selectedPanelIndex < panels.length) {
+      // Restore previous panel outline
+      panels[selectedPanelIndex].outline.material.color.set(0xff4d00)
+      panels[selectedPanelIndex].outline.material.opacity = 0.5
+    }
+
+    selectedPanelIndex = index
+    const p = panels[selectedPanelIndex]
+    // Brighter outline for selected panel
+    p.outline.material.color.set(0xffffff)
+    p.outline.material.opacity = 1.0
+
+    transformControls.attach(p.mesh)
+    if (fSelected) {
+      fSelected.show(true)
+      fSelected.open()
+      syncGuiFromSelected()
+    }
+  }
+
+  function deselectPanel() {
+    if (selectedPanelIndex >= 0 && selectedPanelIndex < panels.length) {
+      panels[selectedPanelIndex].outline.material.color.set(0xff4d00)
+      panels[selectedPanelIndex].outline.material.opacity = 0.5
+    }
+    selectedPanelIndex = -1
+    transformControls.detach()
+    if (fSelected) {
+      fSelected.show(false)
+    }
+  }
+
+  // --- Pointer Click vs Orbit Drag (4px threshold) ---
+  let downX = 0
+  let downY = 0
+  let isGizmoPointerDown = false
+
+  function onPointerDown(e) {
+    if (currentMode === 'present') return
+    if (e.button !== 0) return
+    downX = e.clientX
+    downY = e.clientY
+    isGizmoPointerDown = isGizmoDragging || transformControls.axis !== null
+  }
+
+  function onPointerUp(e) {
+    if (currentMode === 'present') return
+    if (e.button !== 0) return
+    if (isGizmoPointerDown || isGizmoDragging) {
+      isGizmoPointerDown = false
+      return
+    }
+
+    const dist = Math.hypot(e.clientX - downX, e.clientY - downY)
+    if (dist > 4) {
+      // Orbit drag: ignore
+      return
+    }
+
+    // Distinguish click on empty space vs click on panel
+    const rect = renderer.domElement.getBoundingClientRect()
+    _pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1
+    _pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
+    _raycaster.setFromCamera(_pointer, camera)
+
+    const meshes = panels.map((p) => p.mesh)
+    const hits = _raycaster.intersectObjects(meshes, false)
+
+    if (hits.length > 0) {
+      const hitObj = hits[0].object
+      const hitIndex = panels.findIndex((p) => p.mesh === hitObj)
+      if (hitIndex !== -1) {
+        selectPanel(hitIndex)
+      }
+    } else {
+      deselectPanel()
+    }
+  }
+
+  renderer.domElement.addEventListener('pointerdown', onPointerDown)
+  renderer.domElement.addEventListener('pointerup', onPointerUp)
+
+  // --- Keyboard Shortcuts (G, R, F, Esc) ---
+  function onKeyDown(e) {
+    const tag = document.activeElement?.tagName
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return
+
+    if (e.key === 'Escape') {
+      deselectPanel()
+      return
+    }
+
+    if (currentMode === 'present') return
+
+    if (e.key === 'g' || e.key === 'G') {
+      transformControls.setMode('translate')
+      return
+    }
+
+    if (e.key === 'r' || e.key === 'R') {
+      transformControls.setMode('rotate')
+      return
+    }
+
+    if (e.key === 'f' || e.key === 'F') {
+      if (selectedPanelIndex >= 0) {
+        const pose = getPose(selectedPanelIndex)
+        if (pose && flyTo) {
+          flyTo(pose.position, pose.target)
+        }
+      }
+      return
+    }
+  }
+
+  window.addEventListener('keydown', onKeyDown)
+
+  // Warn on unsaved changes before page unload
+  window.addEventListener('beforeunload', (e) => {
+    if (hasUnsavedChanges) {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+  })
+
+  // --- Add / Delete / Export Actions ---
+  function addPanel() {
+    const lastP = panels.length > 0 ? panels[panels.length - 1] : null
+    const lastEntry = lastP ? lastP.entry : null
+
+    const n = lastEntry ? lastEntry.n + 1 : 1
+    const w = lastEntry ? lastEntry.w : 8
+    const h = lastEntry ? lastEntry.h : 4.5
+    const lift = lastEntry && lastEntry.lift !== undefined ? lastEntry.lift : 3.0
+
+    const targetPos = controls ? controls.target : new THREE.Vector3(0, 0, 0)
+    const x = Number(targetPos.x.toFixed(2)) || 0
+    const z = Number(targetPos.z.toFixed(2)) || 0
+
+    // Facing the camera
+    const dirX = camera.position.x - x
+    const dirZ = camera.position.z - z
+    const yawRad = Math.atan2(dirX, dirZ)
+    const rotY = Number(THREE.MathUtils.radToDeg(yawRad).toFixed(2)) || 0
+
+    const newEntry = {
+      n,
+      x,
+      z,
+      lift,
+      w,
+      h,
+      rotX: 0,
+      rotY,
+      rotZ: 0,
+      yAbsolute: false,
+    }
+
+    slides.push(newEntry)
+    const newPanel = createSinglePanel(newEntry, panels.length)
+    panels.push(newPanel)
+    group.add(newPanel.mesh)
+
+    selectPanel(panels.length - 1)
+    hasUnsavedChanges = true
+  }
+
+  function deleteLastPanel() {
+    if (panels.length === 0) return
+    const lastIdx = panels.length - 1
+    const p = panels.pop()
+    slides.pop()
+
+    if (selectedPanelIndex === lastIdx) {
+      deselectPanel()
+    } else if (selectedPanelIndex > lastIdx) {
+      selectedPanelIndex = -1
+      deselectPanel()
+    }
+
+    group.remove(p.mesh)
+    p.mesh.geometry.dispose()
+    p.outline.geometry.dispose()
+    p.material.dispose()
+    p.outline.material.dispose()
+    p.editTexture.dispose()
+    if (p.presentTexture && p.presentTexture !== p.editTexture) {
+      p.presentTexture.dispose()
+    }
+
+    hasUnsavedChanges = true
+  }
+
+  function exportSlidesJson() {
+    const jsonStr = JSON.stringify(slides, null, 2)
+    const blob = new Blob([jsonStr], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'slides.json'
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+    hasUnsavedChanges = false
+  }
+
+  function copySlidesJson() {
+    const jsonStr = JSON.stringify(slides, null, 2)
+    navigator.clipboard.writeText(jsonStr).then(() => {
+      console.log('Slides JSON copied to clipboard')
+    }).catch((err) => {
+      console.error('Failed to copy slides JSON:', err)
+    })
+  }
+
+  // --- Camera Pose (getPose) ---
   function getPose(index) {
     if (index < 0 || index >= panels.length) return null
     const p = panels[index]
@@ -272,28 +646,46 @@ export function createSlidePanels({ slides, terrain, camera, homePos, scene, ren
     const mesh = p.mesh
 
     const vFovRad = THREE.MathUtils.degToRad(camera.fov)
-    const aspect = window.innerWidth / window.innerHeight
+    const aspect = camera.aspect || window.innerWidth / window.innerHeight
 
     // Distance so panel fills about 80% of viewport in whichever axis is tighter
     const dH = entry.h / (2 * Math.tan(vFovRad / 2) * 0.8)
     const dW = entry.w / (2 * Math.tan(vFovRad / 2) * aspect * 0.8)
     const d = Math.max(dH, dW)
 
-    const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion)
-    const position = mesh.position.clone().addScaledVector(normal, d)
-    const target = mesh.position.clone()
+    _tempNormal.set(0, 0, 1).applyQuaternion(mesh.quaternion)
+    const position = _tempPos.copy(mesh.position).addScaledVector(_tempNormal, d).clone()
+    const target = _tempTarget.copy(mesh.position).clone()
 
-    return { position, target }
+    let up
+    if (Math.abs(_tempNormal.y) > 0.98) {
+      // Panel normal nearly vertical (flat): use panel's own local up vector (0, 1, 0)
+      up = _tempUp.set(0, 1, 0).applyQuaternion(mesh.quaternion).clone()
+    } else {
+      up = _tempUp.set(0, 1, 0).clone()
+    }
+
+    camera.up.copy(up)
+
+    return { position, target, up }
   }
 
   function setMode(mode) {
     currentMode = mode
     const isPresent = mode === 'present'
+    if (isPresent) {
+      deselectPanel()
+      tcHelper.visible = false
+      transformControls.enabled = false
+    } else {
+      tcHelper.visible = true
+      transformControls.enabled = true
+    }
+
     panels.forEach((p) => {
       p.outline.visible = !isPresent
       p.material.transparent = !isPresent
       p.material.opacity = isPresent ? 1.0 : 0.65
-      // Swap textures: edit mode keeps numbers; present mode shows content text
       p.material.map = isPresent ? p.presentTexture : p.editTexture
       p.material.needsUpdate = true
     })
@@ -301,10 +693,16 @@ export function createSlidePanels({ slides, terrain, camera, homePos, scene, ren
 
   function reposition() {
     panels.forEach((p, index) => {
-      const groundH = terrain.sample(p.entry.x, p.entry.z)
-      p.mesh.position.set(p.entry.x, groundH + p.entry.lift, p.entry.z)
-      updateFacing(p.mesh, p.entry, index)
+      if (p.entry.yAbsolute === true) {
+        p.mesh.position.set(p.entry.x, p.entry.y, p.entry.z)
+      } else {
+        const groundH = terrain.sample(p.entry.x, p.entry.z)
+        p.mesh.position.set(p.entry.x, groundH + p.entry.lift, p.entry.z)
+      }
     })
+    if (selectedPanelIndex >= 0) {
+      syncGuiFromSelected()
+    }
   }
 
   function getCenter(index) {
@@ -313,12 +711,14 @@ export function createSlidePanels({ slides, terrain, camera, homePos, scene, ren
   }
 
   function setTextBrightness(brightness) {
+    currentBrightness = brightness
     panels.forEach((p) => {
       p.material.color.setScalar(brightness)
     })
   }
 
   function setTextSharpness(sharpness) {
+    currentSharpness = sharpness
     panels.forEach((p) => {
       if (p.entry.title || (p.entry.bullets && p.entry.bullets.length > 0)) {
         if (p.presentTexture !== p.editTexture) {
@@ -336,14 +736,151 @@ export function createSlidePanels({ slides, terrain, camera, homePos, scene, ren
     })
   }
 
+  function setupGui(gui, fSlides) {
+    // "Selected panel" lil-gui folder
+    fSelected = gui.addFolder('Selected panel')
+
+    guiControllers.x = fSelected.add(panelProxy, 'x').step(0.1).name('x').onChange((val) => {
+      if (selectedPanelIndex < 0) return
+      const p = panels[selectedPanelIndex]
+      p.entry.x = val
+      p.mesh.position.x = val
+      if (!p.entry.yAbsolute) {
+        p.mesh.position.y = terrain.sample(val, p.entry.z) + p.entry.lift
+      }
+      hasUnsavedChanges = true
+    })
+
+    guiControllers.y = fSelected.add(panelProxy, 'y').step(0.1).name('y').onChange((val) => {
+      if (selectedPanelIndex < 0) return
+      const p = panels[selectedPanelIndex]
+      if (p.entry.yAbsolute) {
+        p.entry.y = val
+        p.mesh.position.y = val
+      } else {
+        p.entry.lift = val
+        p.mesh.position.y = terrain.sample(p.entry.x, p.entry.z) + val
+      }
+      hasUnsavedChanges = true
+    })
+
+    guiControllers.z = fSelected.add(panelProxy, 'z').step(0.1).name('z').onChange((val) => {
+      if (selectedPanelIndex < 0) return
+      const p = panels[selectedPanelIndex]
+      p.entry.z = val
+      p.mesh.position.z = val
+      if (!p.entry.yAbsolute) {
+        p.mesh.position.y = terrain.sample(p.entry.x, val) + p.entry.lift
+      }
+      hasUnsavedChanges = true
+    })
+
+    guiControllers.rotX = fSelected.add(panelProxy, 'rotX').step(1).name('rotX').onChange((val) => {
+      if (selectedPanelIndex < 0) return
+      const p = panels[selectedPanelIndex]
+      p.entry.rotX = val
+      p.mesh.rotation.x = THREE.MathUtils.degToRad(val)
+      hasUnsavedChanges = true
+    })
+
+    guiControllers.rotY = fSelected.add(panelProxy, 'rotY').step(1).name('rotY').onChange((val) => {
+      if (selectedPanelIndex < 0) return
+      const p = panels[selectedPanelIndex]
+      p.entry.rotY = val
+      p.mesh.rotation.y = THREE.MathUtils.degToRad(val)
+      hasUnsavedChanges = true
+    })
+
+    guiControllers.rotZ = fSelected.add(panelProxy, 'rotZ').step(1).name('rotZ').onChange((val) => {
+      if (selectedPanelIndex < 0) return
+      const p = panels[selectedPanelIndex]
+      p.entry.rotZ = val
+      p.mesh.rotation.z = THREE.MathUtils.degToRad(val)
+      hasUnsavedChanges = true
+    })
+
+    guiControllers.w = fSelected.add(panelProxy, 'w', 0.5, 30, 0.1).name('w').onChange((val) => {
+      if (selectedPanelIndex < 0) return
+      const p = panels[selectedPanelIndex]
+      p.entry.w = Math.max(0.1, val)
+      updatePanelGeometry(p)
+      hasUnsavedChanges = true
+    })
+
+    guiControllers.h = fSelected.add(panelProxy, 'h', 0.5, 30, 0.1).name('h').onChange((val) => {
+      if (selectedPanelIndex < 0) return
+      const p = panels[selectedPanelIndex]
+      p.entry.h = Math.max(0.1, val)
+      updatePanelGeometry(p)
+      hasUnsavedChanges = true
+    })
+
+    guiControllers.yAbsolute = fSelected.add(panelProxy, 'yAbsolute').name('fixed height (absolute)').onChange((val) => {
+      if (selectedPanelIndex < 0) return
+      const p = panels[selectedPanelIndex]
+      p.entry.yAbsolute = val
+      if (val) {
+        p.entry.y = Number(p.mesh.position.y.toFixed(2))
+        panelProxy.y = p.entry.y
+      } else {
+        const groundH = terrain.sample(p.entry.x, p.entry.z)
+        p.entry.lift = Number((p.mesh.position.y - groundH).toFixed(2))
+        panelProxy.y = p.entry.lift
+      }
+      guiControllers.y.updateDisplay()
+      hasUnsavedChanges = true
+    })
+
+    fSelected.show(false)
+
+    // Snapping & Actions inside Slide panels folder
+    const targetFolder = fSlides || gui
+    const snapping = {
+      snapPosition: 0,
+      snapRotation: 0,
+    }
+
+    targetFolder.add(snapping, 'snapPosition', 0, 10, 0.5).name('snap position').onChange((val) => {
+      transformControls.setTranslationSnap(val > 0 ? val : null)
+    })
+
+    targetFolder.add(snapping, 'snapRotation', 0, 90, 5).name('snap rotation (deg)').onChange((val) => {
+      transformControls.setRotationSnap(val > 0 ? THREE.MathUtils.degToRad(val) : null)
+    })
+
+    const actions = {
+      addPanel,
+      deleteLastPanel,
+      exportSlidesJson,
+      copySlidesJson,
+    }
+
+    targetFolder.add(actions, 'addPanel').name('Add panel')
+    targetFolder.add(actions, 'deleteLastPanel').name('Delete last panel')
+    targetFolder.add(actions, 'exportSlidesJson').name('Export slides.json')
+    targetFolder.add(actions, 'copySlidesJson').name('Copy slides JSON')
+  }
+
   return {
     group,
-    count: panels.length,
+    get count() {
+      return panels.length
+    },
     getPose,
     getCenter,
     setMode,
     reposition,
     setTextBrightness,
     setTextSharpness,
+    setupGui,
+    selectPanel,
+    deselectPanel,
+    addPanel,
+    deleteLastPanel,
+    exportSlidesJson,
+    copySlidesJson,
+    getSelectedIndex: () => selectedPanelIndex,
+    getPanels: () => panels,
+    getTransformControls: () => transformControls,
   }
 }

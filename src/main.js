@@ -305,6 +305,8 @@ const panels = createSlidePanels({
   homePos: HOME.pos,
   scene,
   renderer,
+  controls,
+  flyTo,
   initialBrightness: params.slideTextBrightness,
   initialSharpness: params.slideTextSharpness,
 })
@@ -924,6 +926,8 @@ fSlides
   .add(params, 'slideTextSharpness', 0.8, 2.0, 0.1)
   .name('text sharpness')
   .onFinishChange((v) => panels.setTextSharpness(v))
+
+panels.setupGui(gui, fSlides)
 
 // only Terrain source and Tour start expanded
 fTerrain.close()
