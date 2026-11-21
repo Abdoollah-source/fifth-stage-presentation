@@ -23,6 +23,9 @@ import { createLabels, disposeLabels } from './labels.js'
 import { createHud3D, findPois } from './hud3d.js'
 import { createHud2D } from './hud2d.js'
 import { loadDem } from './dem.js'
+import slidesData from './slides.json'
+import { createSlidePanels } from './slides.js'
+import { initPresenter } from './present.js'
 
 // ------------------------------------------------------------------ params
 
@@ -290,6 +293,14 @@ function flyTo(pos, target) {
 
 // pose to restore when a selection is closed: wherever the camera was pre-click
 const returnPose = { saved: false, pos: new THREE.Vector3(), target: new THREE.Vector3() }
+
+const panels = createSlidePanels({
+  slides: slidesData,
+  terrain,
+  camera,
+  homePos: HOME.pos,
+  scene,
+})
 
 // ------------------------------------------------------------------ tour mode
 
@@ -605,6 +616,7 @@ function regenerateTerrain() {
     setTimeout(() => {
       terrain.rebuild(params)
       terrain.rebuildRoughness(params)
+      panels.reposition()
       regenerateLabels()
       regenerateHud()
       if (params.shadowMode === 'static') renderer.shadowMap.needsUpdate = true
@@ -907,10 +919,24 @@ fMotion.close()
 fPerf.close()
 fLight.close()
 
+const presenter = initPresenter({
+  panels,
+  flyTo,
+  controls,
+  gui,
+  hud2,
+  labels,
+  hud3,
+  cone,
+  params,
+  getLabels: () => labels,
+  getHud3: () => hud3,
+})
+
 // ------------------------------------------------------------------ loop
 
 // console access for debugging/scripting
-window.__exp = { scene, camera, controls, params, terrain, loadRealTerrain, get labels() { return labels } }
+window.__exp = { THREE, scene, camera, controls, params, terrain, loadRealTerrain, panels, presenter, gui, tour, startTour, get labels() { return labels }, get hud3() { return hud3 } }
 
 // real world is the default source — fetch its tiles on startup
 if (params.source === 'real') loadRealTerrain()
@@ -987,7 +1013,12 @@ function tick() {
   }
 
   if (params.autoFocus) {
-    params.focusDistance = camera.position.distanceTo(cone.getFocusPoint())
+    const slideTarget = presenter.getCurrentTarget()
+    if (slideTarget) {
+      params.focusDistance = camera.position.distanceTo(slideTarget)
+    } else {
+      params.focusDistance = camera.position.distanceTo(cone.getFocusPoint())
+    }
   }
   dof.cocMaterial.worldFocusDistance = params.focusDistance
 
