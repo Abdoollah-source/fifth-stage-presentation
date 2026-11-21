@@ -5,7 +5,14 @@
     "z": 13,
     "lift": 3.0,
     "w": 8,
-    "h": 4.5
+    "h": 4.5,
+    "title": "Contraindications, Patient Selection and Conversion",
+    "bullets": [
+      "Absolute: acute glaucoma, retinal detachment, raised intracranial pressure",
+      "Relative: previous abdominal surgery, adhesions, endometriosis",
+      "Assess scars, hernias, and mesh before port placement",
+      "Convert: failed access, organ or vessel injury, extensive adhesions"
+    ]
   },
   {
     "n": 2,

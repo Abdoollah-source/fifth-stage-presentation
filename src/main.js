@@ -144,6 +144,10 @@ const params = {
   shadowMode: 'dynamic',
   shadowRes: 2048,
 
+  // slide panels
+  slideTextBrightness: 1.25,
+  slideTextSharpness: 1.0,
+
   // light
   sunIntensity: 8.3,
   sunAzimuth: 64,
@@ -300,6 +304,9 @@ const panels = createSlidePanels({
   camera,
   homePos: HOME.pos,
   scene,
+  renderer,
+  initialBrightness: params.slideTextBrightness,
+  initialSharpness: params.slideTextSharpness,
 })
 
 // ------------------------------------------------------------------ tour mode
@@ -908,6 +915,16 @@ fLight
   .name('shadow softness')
   .onChange((v) => (sun.shadow.radius = v))
 
+const fSlides = gui.addFolder('Slide panels')
+fSlides
+  .add(params, 'slideTextBrightness', 0.5, 2.5, 0.05)
+  .name('text brightness')
+  .onChange((v) => panels.setTextBrightness(v))
+fSlides
+  .add(params, 'slideTextSharpness', 0.8, 2.0, 0.1)
+  .name('text sharpness')
+  .onFinishChange((v) => panels.setTextSharpness(v))
+
 // only Terrain source and Tour start expanded
 fTerrain.close()
 fSurface.close()
@@ -918,6 +935,7 @@ fHud.close()
 fMotion.close()
 fPerf.close()
 fLight.close()
+fSlides.close()
 
 const presenter = initPresenter({
   panels,
