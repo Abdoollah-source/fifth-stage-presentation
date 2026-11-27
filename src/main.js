@@ -24,8 +24,18 @@ import { createHud3D, findPois } from './hud3d.js'
 import { createHud2D } from './hud2d.js'
 import { loadDem } from './dem.js'
 import slidesData from './slides.json'
+import {
+  SETTINGS_STORAGE_KEY,
+  loadStoredSettings,
+  restoreSlidesInto,
+  normalizeSlidesToSixteenByNine,
+  saveSlidesToStorage,
+  SLIDE_BACKGROUND_REVISION,
+  applyPresentationBackgroundStyle,
+} from './slide-store.js'
 import { createSlidePanels } from './slides.js'
 import { createOpeningTitle } from './opening-title.js'
+import { createIntroCamera } from './intro-camera.js'
 import { initPresenter } from './present.js'
 
 // ------------------------------------------------------------------ params
@@ -160,15 +170,7 @@ const params = {
   shadowSoftness: 15,
 }
 
-const SETTINGS_STORAGE_KEY = 'monolith-terrain-settings-v1'
-let storedSettings = null
-
-try {
-  const saved = localStorage.getItem(SETTINGS_STORAGE_KEY)
-  if (saved) storedSettings = JSON.parse(saved)
-} catch {
-  // Keep the source defaults when browser storage is unavailable or invalid.
-}
+let storedSettings = loadStoredSettings()
 
 function restoreSettings(target, saved) {
   if (!saved || typeof saved !== 'object') return
@@ -183,23 +185,8 @@ function restoreSettings(target, saved) {
   }
 }
 
-function restoreSlides(saved) {
-  if (!Array.isArray(saved)) return
-  const valid = saved.every((slide) => slide && typeof slide === 'object'
-    && Number.isInteger(slide.n)
-    && Number.isFinite(slide.x)
-    && Number.isFinite(slide.z)
-    && Number.isFinite(slide.w)
-    && Number.isFinite(slide.h))
-  if (valid) slidesData.splice(0, slidesData.length, ...saved)
-}
-
-function normalizeSlidesToSixteenByNine(slides) {
-  for (const slide of slides) slide.h = Number((slide.w * 9 / 16).toFixed(6))
-}
-
 restoreSettings(params, storedSettings?.params)
-restoreSlides(storedSettings?.slides)
+restoreSlidesInto(slidesData, storedSettings?.slides)
 normalizeSlidesToSixteenByNine(slidesData)
 
 if (storedSettings && storedSettings.slidesAspect16x9 !== true) {
@@ -239,24 +226,39 @@ if (storedSettings?.worldGeometryReset !== true) {
   }
 }
 
+if (storedSettings?.slideBackgroundRevision !== SLIDE_BACKGROUND_REVISION) {
+  applyPresentationBackgroundStyle(slidesData)
+  const savedBackground = saveSlidesToStorage(slidesData, {
+    slideBackgroundRevision: SLIDE_BACKGROUND_REVISION,
+  })
+  if (savedBackground.ok) storedSettings = loadStoredSettings()
+}
+
 let settingsSaveQueued = false
 function saveSettings() {
   if (settingsSaveQueued) return
   settingsSaveQueued = true
   queueMicrotask(() => {
     settingsSaveQueued = false
-    try {
-      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({
-        params,
-        slides: slidesData,
-        worldGeometryReset: true,
-        slidesAspect16x9: true,
-      }))
-    } catch {
-      // Keep the current session usable if browser storage is unavailable.
-    }
+    saveSlidesToStorage(slidesData, {
+      params,
+      worldGeometryReset: true,
+    })
   })
 }
+
+window.addEventListener('storage', (e) => {
+  if (e.key !== SETTINGS_STORAGE_KEY || !e.newValue) return
+  try {
+    const next = JSON.parse(e.newValue)
+    if (next && Array.isArray(next.slides) && restoreSlidesInto(slidesData, next.slides)) {
+      normalizeSlidesToSixteenByNine(slidesData)
+      panels.syncSlides()
+    }
+  } catch {
+    // Ignore malformed cross-tab storage payloads.
+  }
+})
 
 // ------------------------------------------------------------------ renderer / scene
 
@@ -366,6 +368,32 @@ function regenerateLabels() {
 // ------------------------------------------------------------------ HUD + interactivity
 
 const HOME = { pos: new THREE.Vector3(0, 18, 19), target: new THREE.Vector3(0, -0.3, 0) }
+const PANEL_HOME_POS = HOME.pos.clone()
+const HOME_OFFSET = new THREE.Vector3()
+function updateHomePose(resetCamera = false) {
+  openingTitle.getFocusPoint(HOME.target)
+  HOME_OFFSET.setFromSphericalCoords(
+    15.29,
+    THREE.MathUtils.degToRad(90 - 48),
+    THREE.MathUtils.degToRad(10.5),
+  )
+  HOME.pos.copy(HOME.target).add(HOME_OFFSET)
+  if (resetCamera) {
+    camera.position.copy(HOME.pos)
+    controls.target.copy(HOME.target)
+    controls.update()
+    camera.position.copy(HOME.pos)
+    camera.lookAt(controls.target)
+  }
+}
+updateHomePose(true)
+const introCamera = createIntroCamera({
+  camera,
+  controls,
+  terrain,
+  homePosition: HOME.pos,
+  homeTarget: HOME.target,
+})
 const EASINGS = {
   smooth: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2), // cubic in-out
   glide: (t) => 1 - Math.pow(1 - t, 5), // quintic out
@@ -391,6 +419,7 @@ hud3.lines.visible = params.surveyLines
 scene.add(hud3.group)
 
 function flyTo(pos, target) {
+  introCamera.cancel()
   slideIdle.departureActive = slideIdle.active && slideIdle.fade > 0 && slideIdle.amount > 0
   if (slideIdle.departureActive) {
     tween.p0.copy(slideIdle.basePosition)
@@ -452,7 +481,7 @@ const panels = createSlidePanels({
   slides: slidesData,
   terrain,
   camera,
-  homePos: HOME.pos,
+  homePos: PANEL_HOME_POS,
   scene,
   renderer,
   controls,
@@ -491,6 +520,7 @@ const _tq = new THREE.Quaternion()
 const _tqr = new THREE.Quaternion()
 const _cameraOffset = new THREE.Vector3()
 const _cameraSpherical = new THREE.Spherical()
+const _focusTarget = new THREE.Vector3()
 const _hudFrameData = {
   conePoint: null,
   pois: NO_VISIBLE_POIS,
@@ -847,6 +877,7 @@ function regenerateTerrain() {
       terrain.rebuild(params)
       terrain.rebuildRoughness(params)
       openingTitle.reposition()
+      updateHomePose()
       panels.reposition()
       regenerateLabels()
       regenerateHud()
@@ -1175,6 +1206,23 @@ const presenter = initPresenter({
   hud3,
   cone,
   params,
+  onStartIntro: () => {
+    openingTitle.setVariant('intro')
+    introCamera.startIntro()
+  },
+  onStartOutro: () => {
+    tween.active = false
+    tour.active = false
+    slideIdle.active = false
+    slideIdle.departureActive = false
+    slideIdle.followActive = false
+    openingTitle.setVariant('outro')
+    introCamera.startOutro()
+  },
+  onCancelCameraMotion: () => {
+    openingTitle.setVariant('intro')
+    introCamera.cancel()
+  },
   getLabels: () => labels,
   getHud3: () => hud3,
 })
@@ -1188,8 +1236,12 @@ gui.onChange(({ object }) => {
 // console access for debugging/scripting
 window.__exp = { THREE, scene, camera, controls, params, terrain, loadRealTerrain, panels, presenter, gui, tour, startTour, get labels() { return labels }, get hud3() { return hud3 } }
 
-// real world is the default source — fetch its tiles on startup
-if (params.source === 'real') loadRealTerrain()
+// The presentation launcher skips straight into presentation mode.
+const presentationLaunch = new URLSearchParams(window.location.search).get('presentation') === '1'
+if (presentationLaunch) presenter.setMode(true)
+
+// Presentation mode stays local and keeps the procedural terrain generated at startup.
+if (!presentationLaunch && params.source === 'real') loadRealTerrain()
 
 const readout = document.createElement('div')
 readout.className = 'dev-readout'
@@ -1246,7 +1298,9 @@ function tick(timestamp) {
   }
 
   // cinematic tour: arc-length uniform speed + trapezoid profile + damped gimbal
-  if (tour.active) {
+  if (introCamera.update(dt)) {
+    // Intro and outro movements are independent of slide flight timing.
+  } else if (tour.active) {
     tour.t = Math.min(1, tour.t + dt / params.tourDuration)
     const s = trapezoid(tour.t, 0.18)
 
@@ -1370,7 +1424,8 @@ function tick(timestamp) {
   // refresh camera matrices NOW so DOM projections match this frame's render
   // (otherwise labels are projected with last frame's matrices and lag behind)
   camera.updateMatrixWorld()
-  panels.updateOcclusionFades(camera, presenter.getCurrentIndex(), dt)
+  const activeSlideIndex = presenter.isOutro() ? -1 : presenter.getCurrentIndex()
+  panels.updateOcclusionFades(camera, activeSlideIndex, dt)
 
   if (!params.paused) {
     if (hud3.group.visible && (hud3.platform.visible || hud3.hasPulses)) hud3.update(dt, t, params)
@@ -1388,14 +1443,18 @@ function tick(timestamp) {
     }
   }
 
-  if (params.autoFocus) {
+  const openingTitleFocus = presenter.getMode() === 'present' && (presenter.getCurrentIndex() === -1 || presenter.isOutro())
+  if (params.autoFocus || openingTitleFocus) {
     if (slideIdle.active && !tween.active && !tour.active) {
       params.focusDistance = slideIdle.focusDistance
     } else {
-      const slideIndex = presenter.getCurrentIndex()
+      const slideIndex = presenter.isOutro() ? -1 : presenter.getCurrentIndex()
       const slideTarget = slideIndex >= 0 ? panels.getPanels()[slideIndex]?.mesh.position : null
       if (slideTarget) {
         params.focusDistance = camera.position.distanceTo(slideTarget)
+      } else if (openingTitleFocus) {
+        openingTitle.getFocusPoint(_focusTarget)
+        params.focusDistance = camera.position.distanceTo(_focusTarget)
       } else {
         params.focusDistance = camera.position.distanceTo(cone.getFocusPoint())
       }

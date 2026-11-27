@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { TransformControls } from 'three/addons/controls/TransformControls.js'
 import { enableScrub } from './scrub.js'
+import { renderSlideToCanvas } from './slide-renderer.js'
+import { applyPresentationBackgroundStyle, hasSlideCustomAppearance } from './slide-store.js'
 
 // Reusable math objects (no per-frame allocations)
 const _raycaster = new THREE.Raycaster()
@@ -14,27 +16,36 @@ const _fadeCameraTarget = new THREE.Vector3()
 const _fadeTargetNdc = new THREE.Vector3()
 const _fadePanelPosition = new THREE.Vector3()
 const _fadePanelNdc = new THREE.Vector3()
-const PANEL_CORNER_RATIO = 0.05
-let paperTextureTile = null
+const PANEL_CORNER_RATIO = 0.025
+let contactShadowTexture = null
 
-function getPaperTextureTile() {
-  if (paperTextureTile) return paperTextureTile
-  paperTextureTile = document.createElement('canvas')
-  paperTextureTile.width = 256
-  paperTextureTile.height = 256
-  const ctx = paperTextureTile.getContext('2d')
-  for (let i = 0; i < 180; i++) {
-    const x = (i * 73) % 256
-    const y = (i * 151) % 256
-    const length = 2 + ((i * 17) % 10)
-    ctx.strokeStyle = i % 2 ? 'rgba(92, 68, 38, 0.10)' : 'rgba(255, 255, 255, 0.22)'
-    ctx.lineWidth = i % 5 === 0 ? 1.2 : 0.7
-    ctx.beginPath()
-    ctx.moveTo(x, y)
-    ctx.lineTo(x + length, y + ((i % 3) - 1))
-    ctx.stroke()
-  }
-  return paperTextureTile
+function getContactShadowTexture(renderer) {
+  if (contactShadowTexture) return contactShadowTexture
+  const canvas = document.createElement('canvas')
+  canvas.width = 128
+  canvas.height = 128
+  const ctx = canvas.getContext('2d')
+  const gradient = ctx.createRadialGradient(64, 64, 4, 64, 64, 62)
+  gradient.addColorStop(0, 'rgba(23, 19, 17, 0.24)')
+  gradient.addColorStop(0.45, 'rgba(23, 19, 17, 0.12)')
+  gradient.addColorStop(1, 'rgba(23, 19, 17, 0)')
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, 128, 128)
+  contactShadowTexture = new THREE.CanvasTexture(canvas)
+  contactShadowTexture.colorSpace = THREE.SRGBColorSpace
+  contactShadowTexture.minFilter = THREE.LinearMipmapLinearFilter
+  contactShadowTexture.magFilter = THREE.LinearFilter
+  contactShadowTexture.generateMipmaps = true
+  contactShadowTexture.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 1
+  return contactShadowTexture
+}
+
+function setBoxCorner(out, bounds, index) {
+  return out.set(
+    index & 1 ? bounds.max.x : bounds.min.x,
+    index & 2 ? bounds.max.y : bounds.min.y,
+    index & 4 ? bounds.max.z : bounds.min.z,
+  )
 }
 
 function createRoundedPanelShape(w, h) {
@@ -58,6 +69,7 @@ function createRoundedPanelShape(w, h) {
 function createRoundedPanelGeometry(w, h) {
   const shape = createRoundedPanelShape(w, h)
   const geometry = new THREE.ShapeGeometry(shape, 8)
+  geometry.computeBoundingBox()
   const positions = geometry.attributes.position
   const uvs = geometry.attributes.uv
   for (let i = 0; i < positions.count; i++) {
@@ -106,164 +118,64 @@ function createPanelNumberTexture(number, w, h, { renderer } = {}) {
   return texture
 }
 
-function createSlideTextTexture(entry, w, h, { sharpness = 1.0, renderer, paperOnly = false } = {}) {
-  // Use at least 2048 pixels on the long side as required
-  const baseDim = paperOnly ? 1024 : 2048
-  const longSide = Math.max(baseDim, Math.round(baseDim * (sharpness || 1.0)))
-  let cw, ch
-  if (w >= h) {
-    cw = longSide
-    ch = Math.max(256, Math.round(longSide * (h / w)))
-  } else {
-    ch = longSide
-    cw = Math.max(256, Math.round(longSide * (w / h)))
-  }
-
+function createCornerNumberTexture(number, { renderer } = {}) {
   const canvas = document.createElement('canvas')
-  canvas.width = cw
-  canvas.height = ch
+  canvas.width = 256
+  canvas.height = 128
   const ctx = canvas.getContext('2d')
-
-  // Warm paper background for presentation mode.
-  // Compensates for the default 1.25 presentation brightness so the rendered
-  // paper remains close to the requested #f1e0bf.
-  ctx.fillStyle = '#dcccae'
-  ctx.fillRect(0, 0, cw, ch)
-
-  if (paperOnly) {
-    ctx.fillStyle = ctx.createPattern(getPaperTextureTile(), 'repeat')
-    ctx.fillRect(0, 0, cw, ch)
-  }
-
-  // Generous margins: 8% horizontal, 10% vertical
-  const marginX = cw * 0.08
-  const marginY = ch * 0.10
-  const availW = cw - marginX * 2
-  const availH = ch - marginY * 2
-
-  const titleText = entry.title || ''
-  const rawBullets = entry.bullets || []
-  const bullets = Array.isArray(rawBullets) ? rawBullets : [String(rawBullets)]
-
-  const fontStack = '"SF Mono", "Fira Code", ui-monospace, monospace'
-
-  // Helper to wrap text into lines fitting within maxWidth
-  function wrap(text, maxWidth, font) {
-    ctx.font = font
-    const words = text.split(' ')
-    const lines = []
-    let cur = words[0] || ''
-    for (let i = 1; i < words.length; i++) {
-      const testLine = cur + ' ' + words[i]
-      if (ctx.measureText(testLine).width <= maxWidth) {
-        cur = testLine
-      } else {
-        lines.push(cur)
-        cur = words[i]
-      }
-    }
-    if (cur) lines.push(cur)
-    return lines
-  }
-
-  // Iteratively auto-scale font size so text is guaranteed to stay inside bounds for any w/h
-  let titleSize = Math.round(ch * 0.068)
-  let bodySize = Math.round(ch * 0.040)
-  let titleLines = []
-  let bulletLineSets = []
-  let titleLineHeight = 0
-  let bodyLineHeight = 0
-  let bulletGap = 0
-  let titleGap = 0
-
-  for (let pass = 0; pass < 6; pass++) {
-    const titleFont = `bold ${titleSize}px ${fontStack}`
-    const bodyFont = `500 ${bodySize}px ${fontStack}`
-    titleLineHeight = titleSize * 1.30
-    bodyLineHeight = bodySize * 1.55
-    bulletGap = bodySize * 0.75
-    titleGap = titleSize * 0.85
-    const bulletIndent = bodySize * 1.5
-
-    titleLines = titleText ? wrap(titleText, availW, titleFont) : []
-    bulletLineSets = bullets.map((b) => wrap(b, availW - bulletIndent, bodyFont))
-
-    const totalBulletLines = bulletLineSets.reduce((sum, lines) => sum + lines.length, 0)
-    const totalH =
-      titleLines.length * titleLineHeight +
-      (titleLines.length > 0 ? titleGap : 0) +
-      totalBulletLines * bodyLineHeight +
-      Math.max(0, bullets.length - 1) * bulletGap
-
-    if (totalH <= availH || pass === 5) {
-      break
-    }
-    const scale = Math.min(0.92, (availH / totalH) * 0.95)
-    titleSize = Math.max(18, Math.round(titleSize * scale))
-    bodySize = Math.max(13, Math.round(bodySize * scale))
-  }
-
-  // Draw Title
-  let curY = marginY + titleSize
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-  ctx.fillStyle = '#33291f' // dark warm ink
-  ctx.font = `bold ${titleSize}px ${fontStack}`
-
-  for (const line of titleLines) {
-    ctx.fillText(line, marginX, curY)
-    curY += titleLineHeight
-  }
-
-  // Accent divider line under title
-  if (titleLines.length > 0) {
-    curY += titleGap * 0.35
-    ctx.strokeStyle = '#ff4d00'
-    ctx.lineWidth = Math.max(2, Math.round(ch * 0.003))
-    ctx.beginPath()
-    ctx.moveTo(marginX, curY)
-    ctx.lineTo(marginX + Math.min(availW * 0.35, 320), curY)
-    ctx.stroke()
-    curY += titleGap * 0.65
-  }
-
-  // Draw Bullets
-  const bodyFont = `500 ${bodySize}px ${fontStack}`
-  ctx.font = bodyFont
-  const bulletIndent = bodySize * 1.5
-
-  for (let i = 0; i < bulletLineSets.length; i++) {
-    const lines = bulletLineSets[i]
-    if (lines.length === 0) continue
-
-    // Bullet marker: orange accent square
-    ctx.fillStyle = '#ff4d00'
-    const bulletY = curY - bodySize * 0.32
-    const bulletSize = bodySize * 0.28
-    ctx.fillRect(marginX + bodySize * 0.1, bulletY - bulletSize / 2, bulletSize, bulletSize)
-
-    // Bullet text in off-white
-    ctx.fillStyle = '#42372b'
-    for (let j = 0; j < lines.length; j++) {
-      ctx.fillText(lines[j], marginX + bulletIndent, curY)
-      curY += bodyLineHeight
-    }
-    curY += bulletGap
-  }
-
-  if (!paperOnly) {
-    // Grain overlays lettering as well as the background, like ink on paper.
-    ctx.fillStyle = ctx.createPattern(getPaperTextureTile(), 'repeat')
-    ctx.fillRect(0, 0, cw, ch)
-  }
+  ctx.font = '600 52px "Segoe UI", system-ui, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const numText = String(number).padStart(2, '0')
+  ctx.lineJoin = 'round'
+  ctx.miterLimit = 2
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 2
+  ctx.strokeText(numText, 61, 65)
+  ctx.fillStyle = '#000000'
+  ctx.fillText(numText, 61, 65)
 
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = THREE.SRGBColorSpace
   texture.generateMipmaps = true
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.magFilter = THREE.LinearFilter
+  texture.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 16
+  return texture
+}
+
+function layoutCornerNumber(mesh, entry) {
+  const height = entry.h * 0.045
+  const width = height * 2.2
+  mesh.scale.set(width, height, 1)
+  mesh.position.set(-entry.w * 0.5 + entry.w * 0.045 + width * 0.5,
+    entry.h * 0.5 - entry.h * 0.06 - height * 0.5, 0.025)
+}
+
+function createSlideTextTexture(entry, w, h, { sharpness = 1.0, renderer, paperOnly = false, backgroundOnly = false, contentOnly = false, transmissionOnly = false } = {}) {
+  // Use at least 2048 pixels on the long side as required
+  const baseDim = paperOnly ? 1024 : 2048
+  const longSideTarget = Math.max(baseDim, Math.round(baseDim * (sharpness || 1.0)))
+  const canvas = document.createElement('canvas')
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = transmissionOnly ? THREE.NoColorSpace : THREE.SRGBColorSpace
+  texture.generateMipmaps = true
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.magFilter = THREE.LinearFilter
   const maxAniso = renderer ? renderer.capabilities.getMaxAnisotropy() : 16
   texture.anisotropy = maxAniso
+
+  renderSlideToCanvas(canvas, entry, w, h, {
+    longSideTarget,
+    paperOnly,
+    backgroundOnly,
+    contentOnly,
+    transmissionOnly,
+    onImageReady: () => {
+      renderSlideToCanvas(canvas, entry, w, h, { longSideTarget, paperOnly, backgroundOnly, contentOnly, transmissionOnly })
+      texture.needsUpdate = true
+    },
+  })
   return texture
 }
 
@@ -340,20 +252,44 @@ export function createSlidePanels({
     }
   }
 
-  let blankPaperTexture = null
-  function getPresentationTexture(entry, w, h) {
-    const hasContent = Boolean(entry.title || (entry.bullets && entry.bullets.length > 0))
-    if (hasContent) {
-      return createSlideTextTexture(entry, w, h, { sharpness: currentSharpness, renderer })
+  let blankContentTexture = null
+  const glassLayerCache = new Map()
+  function getPresentationLayers(entry, w, h) {
+    const style = entry.style || {}
+    const cacheKey = JSON.stringify([
+      Number((w / h).toFixed(4)),
+      style.bgType, style.bgColor, style.bgColor2, style.bgAngle, style.bgFadeEnabled,
+      style.bgFadeColor, style.bgFadeAngle, style.bgFadeStartOpacity, style.bgFadeEndOpacity,
+      style.bgImageId, style.bgImageFit, style.bgImageOpacity, style.bgOverlayColor, style.bgOverlayOpacity,
+      style.bgAlphaEnabled, style.bgAlphaAngle, style.bgAlphaMidpoint,
+      style.bgAlphaStartOpacity, style.bgAlphaMidOpacity, style.bgAlphaEndOpacity,
+      style.paperGrain, style.contourLines,
+    ])
+    let layers = glassLayerCache.get(cacheKey)
+    if (!layers) {
+      layers = {
+        tint: createSlideTextTexture(entry, w, h, { sharpness: 2, renderer, paperOnly: true }),
+      }
+      glassLayerCache.set(cacheKey, layers)
     }
-    if (!blankPaperTexture) {
-      blankPaperTexture = createSlideTextTexture(entry, w, h, {
-        sharpness: 1,
-        renderer,
-        paperOnly: true,
-      })
+    if (!blankContentTexture) {
+      blankContentTexture = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat)
+      blankContentTexture.needsUpdate = true
     }
-    return blankPaperTexture
+    const hasContent = Boolean(entry.title || entry.subtitle || entry.body)
+      || (Array.isArray(entry.bullets) && entry.bullets.length > 0)
+      || (Array.isArray(entry.elements) && entry.elements.length > 0)
+    return {
+      ...layers,
+      content: hasContent
+        ? createSlideTextTexture(entry, w, h, { sharpness: currentSharpness, renderer, contentOnly: true })
+        : blankContentTexture,
+    }
+  }
+  function updateContactShadow(shadow, entry) {
+    const groundY = terrain.sample(entry.x, entry.z)
+    shadow.position.set(entry.x, groundY + 0.035, entry.z)
+    shadow.scale.set(entry.w * 1.28, entry.w * 0.46, 1)
   }
 
   function createSinglePanel(entry, index) {
@@ -363,19 +299,75 @@ export function createSlidePanels({
     const editTexture = createPanelNumberTexture(entry.n, entry.w, entry.h, { renderer })
 
     // All panels use paper in presentation mode, including blank panels.
-    const presentTexture = getPresentationTexture(entry, entry.w, entry.h)
+    const presentLayers = getPresentationLayers(entry, entry.w, entry.h)
+    const presentTexture = presentLayers.tint
 
     const mat = new THREE.MeshBasicMaterial({
-      map: currentMode === 'present' ? presentTexture : editTexture,
+      map: editTexture,
       side: THREE.DoubleSide,
       fog: false,
-      transparent: currentMode !== 'present',
+      transparent: currentMode !== 'present' || Boolean(entry.style?.bgAlphaEnabled),
       opacity: currentMode === 'present' ? 1.0 : 0.65,
     })
     mat.color.setScalar(currentBrightness)
 
+    const glassMaterial = new THREE.MeshPhysicalMaterial({
+      transmission: 1,
+      roughness: 0.42,
+      thickness: 0,
+      side: THREE.DoubleSide,
+      fog: false,
+    })
+    glassMaterial.color.set(0xffffff)
+
     const mesh = new THREE.Mesh(geo, mat)
     mesh.rotation.order = 'YXZ'
+
+    const contentMaterial = new THREE.MeshBasicMaterial({
+      map: presentLayers.content,
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+    })
+    const contentMesh = new THREE.Mesh(geo, contentMaterial)
+    contentMesh.position.z = 0.012
+    contentMesh.renderOrder = 1
+    contentMesh.visible = currentMode === 'present'
+    mesh.add(contentMesh)
+
+    const tintMaterial = new THREE.MeshBasicMaterial({
+      map: presentLayers.tint,
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      fog: false,
+    })
+    tintMaterial.color.setScalar(currentBrightness)
+    const tintMesh = new THREE.Mesh(geo, tintMaterial)
+    tintMesh.position.z = 0.008
+    tintMesh.renderOrder = 1
+    tintMesh.visible = currentMode === 'present'
+    mesh.add(tintMesh)
+    contentMesh.renderOrder = 2
+
+    const numberTexture = createCornerNumberTexture(entry.n, { renderer })
+    const numberMaterial = new THREE.MeshBasicMaterial({
+      map: numberTexture,
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.72,
+      fog: false,
+    })
+    const numberMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), numberMaterial)
+    numberMesh.renderOrder = 3
+    layoutCornerNumber(numberMesh, entry)
+    mesh.add(numberMesh)
 
     // Outline for panel
     const outlineMat = new THREE.LineBasicMaterial({
@@ -388,6 +380,19 @@ export function createSlidePanels({
     const outline = new THREE.LineLoop(outlineGeometry, outlineMat)
     outline.visible = currentMode !== 'present'
     mesh.add(outline)
+
+    const shadowMaterial = new THREE.MeshBasicMaterial({
+      map: getContactShadowTexture(renderer),
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    })
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shadowMaterial)
+    shadow.rotation.x = -Math.PI / 2
+    shadow.renderOrder = 0
 
     // Position: ground-relative vs absolute
     if (entry.yAbsolute === true) {
@@ -402,22 +407,36 @@ export function createSlidePanels({
     }
 
     updateFacing(mesh, entry, index)
+    updateContactShadow(shadow, entry)
 
     return {
       entry,
       index,
       mesh,
+      shadow,
       material: mat,
+      glassMaterial,
+      tintMesh,
+      tintMaterial,
+      contentMesh,
+      contentMaterial,
       outline,
       editTexture,
       presentTexture,
+      presentContentTexture: presentLayers.content,
+      numberMesh,
+      numberMaterial,
+      numberTexture,
+      shadowMaterial,
       fadeOpacity: 1,
+      fadeHold: 0,
     }
   }
 
   slides.forEach((entry, index) => {
     const p = createSinglePanel(entry, index)
     panels.push(p)
+    group.add(p.shadow)
     group.add(p.mesh)
   })
 
@@ -470,17 +489,25 @@ export function createSlidePanels({
     const { geometry, outlineGeometry } = createRoundedPanelGeometry(p.entry.w, p.entry.h)
     p.mesh.geometry.dispose()
     p.mesh.geometry = geometry
+    p.contentMesh.geometry = geometry
+    p.tintMesh.geometry = geometry
     p.outline.geometry.dispose()
     p.outline.geometry = outlineGeometry
 
     p.editTexture.dispose()
     p.editTexture = createPanelNumberTexture(p.entry.n, p.entry.w, p.entry.h, { renderer })
-    if (p.presentTexture && p.presentTexture !== p.editTexture && p.presentTexture !== blankPaperTexture) {
-      p.presentTexture.dispose()
-    }
-    p.presentTexture = getPresentationTexture(p.entry, p.entry.w, p.entry.h)
-    p.material.map = currentMode === 'present' ? p.presentTexture : p.editTexture
+    p.material.map = p.editTexture
+    if (p.presentContentTexture !== blankContentTexture) p.presentContentTexture.dispose()
+    const presentLayers = getPresentationLayers(p.entry, p.entry.w, p.entry.h)
+    p.presentTexture = presentLayers.tint
+    p.presentContentTexture = presentLayers.content
+    p.tintMaterial.map = presentLayers.tint
+    p.contentMaterial.map = presentLayers.content
+    p.mesh.material = currentMode === 'present' ? p.glassMaterial : p.material
+    p.contentMesh.visible = currentMode === 'present'
     p.material.needsUpdate = true
+    layoutCornerNumber(p.numberMesh, p.entry)
+    updateContactShadow(p.shadow, p.entry)
   }
 
   // Write changes from TransformControls back into the slide's data
@@ -505,6 +532,7 @@ export function createSlidePanels({
     entry.rotY = Number(THREE.MathUtils.radToDeg(mesh.rotation.y).toFixed(2)) || 0
     entry.rotZ = Number(THREE.MathUtils.radToDeg(mesh.rotation.z).toFixed(2)) || 0
 
+    updateContactShadow(p.shadow, entry)
     syncGuiFromSelected()
     markSlidesChanged()
   })
@@ -670,9 +698,12 @@ export function createSlidePanels({
       yAbsolute: false,
     }
 
+    applyPresentationBackgroundStyle([newEntry])
+
     slides.push(newEntry)
     const newPanel = createSinglePanel(newEntry, panels.length)
     panels.push(newPanel)
+    group.add(newPanel.shadow)
     group.add(newPanel.mesh)
 
     selectPanel(panels.length - 1)
@@ -692,15 +723,7 @@ export function createSlidePanels({
       deselectPanel()
     }
 
-    group.remove(p.mesh)
-    p.mesh.geometry.dispose()
-    p.outline.geometry.dispose()
-    p.material.dispose()
-    p.outline.material.dispose()
-    p.editTexture.dispose()
-    if (p.presentTexture && p.presentTexture !== p.editTexture && p.presentTexture !== blankPaperTexture) {
-      p.presentTexture.dispose()
-    }
+    disposeSinglePanel(p)
 
     markSlidesChanged()
   }
@@ -775,13 +798,29 @@ export function createSlidePanels({
     }
 
     panels.forEach((p) => {
-      p.outline.visible = !isPresent
-      p.material.transparent = !isPresent
+      p.mesh.visible = true
+      p.outline.visible = !isPresent || Boolean(p.entry.style?.panelBorder)
+      p.outline.material.color.set(isPresent ? 0xf4efe6 : 0xff4d00)
+      p.outline.material.opacity = isPresent ? 0.24 : 0.5
+      const hasAlphaBackground = Boolean(p.entry.style?.bgAlphaEnabled)
+      p.contentMesh.visible = isPresent
+      p.tintMesh.visible = isPresent
+      p.material.transparent = !isPresent || hasAlphaBackground
+      // Keep panel depth available to the DOF pass so slide text stays in focus.
       p.material.depthWrite = true
       p.fadeOpacity = 1
-      p.material.opacity = isPresent ? 1.0 : 0.65
-      p.material.map = isPresent ? p.presentTexture : p.editTexture
+      p.fadeHold = 0
+      p.material.opacity = 0.65
+      p.glassMaterial.opacity = 1
+      p.glassMaterial.transmission = 1
+      p.glassMaterial.transparent = false
+      p.glassMaterial.depthWrite = true
+      p.mesh.material = isPresent ? p.glassMaterial : p.material
+      p.contentMaterial.opacity = 1
+      p.tintMaterial.opacity = 0.42
       p.material.needsUpdate = true
+      p.numberMaterial.opacity = 0.72
+      p.numberMaterial.color.set(0xffffff)
     })
   }
 
@@ -797,14 +836,14 @@ export function createSlidePanels({
       _fadeCameraTarget.copy(targetPanel.mesh.position).applyMatrix4(activeCamera.matrixWorldInverse)
       targetDepth = -_fadeCameraTarget.z
       targetPanel.mesh.updateWorldMatrix(true, false)
-      const targetVertices = targetPanel.mesh.geometry.attributes.position
+      const targetBounds = targetPanel.mesh.geometry.boundingBox
       let visibleTargetCorners = 0
       let targetMinX = Infinity
       let targetMinY = Infinity
       let targetMaxX = -Infinity
       let targetMaxY = -Infinity
-      for (let corner = 0; corner < 4; corner++) {
-        _fadePanelPosition.fromBufferAttribute(targetVertices, corner).applyMatrix4(targetPanel.mesh.matrixWorld)
+      for (let corner = 0; corner < 8; corner++) {
+        setBoxCorner(_fadePanelPosition, targetBounds, corner).applyMatrix4(targetPanel.mesh.matrixWorld)
         _fadeCameraPosition.copy(_fadePanelPosition).applyMatrix4(activeCamera.matrixWorldInverse)
         if (-_fadeCameraPosition.z <= activeCamera.near) continue
         _fadeTargetNdc.copy(_fadeCameraPosition).applyMatrix4(activeCamera.projectionMatrix)
@@ -819,22 +858,24 @@ export function createSlidePanels({
         && targetMinY <= 1 && targetMaxY >= -1
     }
 
-    const blend = 1 - Math.exp(-18 * Math.max(0, dt))
+    const safeDt = Math.max(0, dt)
+    const fadeOutBlend = 1 - Math.exp(-18 * safeDt)
+    const fadeInBlend = 1 - Math.exp(-3.2 * safeDt)
     for (let i = 0; i < panels.length; i++) {
       const p = panels[i]
       let desiredOpacity = 1
 
       if (targetInView && i !== targetIndex) {
         p.mesh.updateWorldMatrix(true, false)
-        const vertices = p.mesh.geometry.attributes.position
+        const bounds = p.mesh.geometry.boundingBox
         let minX = Infinity
         let minY = Infinity
         let maxX = -Infinity
         let maxY = -Infinity
         let nearestDepth = Infinity
         let visibleCorners = 0
-        for (let corner = 0; corner < 4; corner++) {
-          _fadePanelPosition.fromBufferAttribute(vertices, corner).applyMatrix4(p.mesh.matrixWorld)
+        for (let corner = 0; corner < 8; corner++) {
+          setBoxCorner(_fadePanelPosition, bounds, corner).applyMatrix4(p.mesh.matrixWorld)
           _fadeCameraPosition.copy(_fadePanelPosition).applyMatrix4(activeCamera.matrixWorldInverse)
           const depth = -_fadeCameraPosition.z
           if (depth <= activeCamera.near) continue
@@ -852,12 +893,33 @@ export function createSlidePanels({
         if (inView && nearestDepth < targetDepth - 0.05) desiredOpacity = 0
       }
 
-      p.fadeOpacity += (desiredOpacity - p.fadeOpacity) * blend
-      if (Math.abs(desiredOpacity - p.fadeOpacity) < 0.002) p.fadeOpacity = desiredOpacity
+      if (desiredOpacity === 0) {
+        p.fadeHold = 0.45
+        p.fadeOpacity += (0 - p.fadeOpacity) * fadeOutBlend
+      } else if (i !== targetIndex && p.fadeOpacity < 0.999 && p.fadeHold > 0) {
+        p.fadeHold = Math.max(0, p.fadeHold - safeDt)
+      } else {
+        p.fadeHold = 0
+        p.fadeOpacity += (1 - p.fadeOpacity) * fadeInBlend
+      }
+      if (Math.abs(desiredOpacity - p.fadeOpacity) < 0.002 && (desiredOpacity === 0 || p.fadeHold === 0)) {
+        p.fadeOpacity = desiredOpacity
+      }
       const isFading = isPresent && p.fadeOpacity < 0.999
-      p.material.transparent = !isPresent || isFading
+      const isHidden = isPresent && p.fadeOpacity <= 0.001
+      const hasAlphaBackground = Boolean(p.entry.style?.bgAlphaEnabled)
+      p.mesh.visible = !isHidden
+      p.material.transparent = !isPresent || hasAlphaBackground || isFading
       p.material.depthWrite = !isFading
       p.material.opacity = isPresent ? p.fadeOpacity : 0.65
+      p.glassMaterial.opacity = p.fadeOpacity
+      p.glassMaterial.transmission = p.fadeOpacity
+      p.glassMaterial.transparent = isFading
+      p.glassMaterial.depthWrite = !isFading
+      p.contentMaterial.opacity = isPresent ? p.fadeOpacity : 0
+      p.tintMaterial.opacity = isPresent ? 0.42 * p.fadeOpacity : 0
+      p.numberMaterial.opacity = 0.72 * (isPresent ? p.fadeOpacity : 1)
+      p.outline.material.opacity = (isPresent ? 0.24 : 0.5) * (isPresent ? p.fadeOpacity : 1)
     }
   }
 
@@ -869,6 +931,7 @@ export function createSlidePanels({
         const groundH = terrain.sample(p.entry.x, p.entry.z)
         p.mesh.position.set(p.entry.x, groundH + p.entry.lift, p.entry.z)
       }
+      updateContactShadow(p.shadow, p.entry)
     })
     if (selectedPanelIndex >= 0) {
       syncGuiFromSelected()
@@ -884,26 +947,59 @@ export function createSlidePanels({
     currentBrightness = brightness
     panels.forEach((p) => {
       p.material.color.setScalar(brightness)
+      p.contentMaterial.color.setScalar(brightness)
+      p.tintMaterial.color.setScalar(brightness)
     })
   }
 
   function setTextSharpness(sharpness) {
     currentSharpness = sharpness
     panels.forEach((p) => {
-      if (p.entry.title || (p.entry.bullets && p.entry.bullets.length > 0)) {
-        if (p.presentTexture !== p.editTexture && p.presentTexture !== blankPaperTexture) {
-          p.presentTexture.dispose()
-        }
-        p.presentTexture = createSlideTextTexture(p.entry, p.entry.w, p.entry.h, {
-          sharpness,
-          renderer,
-        })
-        if (currentMode === 'present') {
-          p.material.map = p.presentTexture
-          p.material.needsUpdate = true
-        }
-      }
+      if (p.presentContentTexture !== blankContentTexture) p.presentContentTexture.dispose()
+      const presentLayers = getPresentationLayers(p.entry, p.entry.w, p.entry.h)
+      p.presentTexture = presentLayers.tint
+      p.presentContentTexture = presentLayers.content
+      p.tintMaterial.map = presentLayers.tint
+      p.contentMaterial.map = presentLayers.content
+      p.contentMaterial.needsUpdate = true
     })
+  }
+
+  function disposeSinglePanel(p) {
+    group.remove(p.mesh)
+    group.remove(p.shadow)
+    p.mesh.geometry.dispose()
+    p.outline.geometry.dispose()
+    p.material.dispose()
+    p.glassMaterial.dispose()
+    p.tintMaterial.dispose()
+    p.contentMaterial.dispose()
+    p.outline.material.dispose()
+    p.editTexture.dispose()
+    p.numberMesh.geometry.dispose()
+    p.numberMaterial.dispose()
+    p.numberTexture.dispose()
+    p.shadow.geometry.dispose()
+    p.shadowMaterial.dispose()
+    if (p.presentContentTexture !== blankContentTexture) p.presentContentTexture.dispose()
+  }
+
+  function syncSlides() {
+    const prevSelected = selectedPanelIndex
+    deselectPanel()
+    while (panels.length > 0) {
+      disposeSinglePanel(panels.pop())
+    }
+    slides.forEach((entry, index) => {
+      const p = createSinglePanel(entry, index)
+      panels.push(p)
+      group.add(p.shadow)
+      group.add(p.mesh)
+    })
+    setMode(currentMode)
+    if (currentMode !== 'present' && prevSelected >= 0 && prevSelected < panels.length) {
+      selectPanel(prevSelected)
+    }
   }
 
   function setupGui(gui, fSlides) {
@@ -918,6 +1014,7 @@ export function createSlidePanels({
       if (!p.entry.yAbsolute) {
         p.mesh.position.y = terrain.sample(val, p.entry.z) + p.entry.lift
       }
+      updateContactShadow(p.shadow, p.entry)
       markSlidesChanged()
     })
 
@@ -931,6 +1028,7 @@ export function createSlidePanels({
         p.entry.lift = val
         p.mesh.position.y = terrain.sample(p.entry.x, p.entry.z) + val
       }
+      updateContactShadow(p.shadow, p.entry)
       markSlidesChanged()
     })
 
@@ -942,6 +1040,7 @@ export function createSlidePanels({
       if (!p.entry.yAbsolute) {
         p.mesh.position.y = terrain.sample(p.entry.x, val) + p.entry.lift
       }
+      updateContactShadow(p.shadow, p.entry)
       markSlidesChanged()
     })
 
@@ -1061,6 +1160,7 @@ export function createSlidePanels({
     deleteLastPanel,
     exportSlidesJson,
     copySlidesJson,
+    syncSlides,
     getSelectedIndex: () => selectedPanelIndex,
     getPanels: () => panels,
     getTransformControls: () => transformControls,

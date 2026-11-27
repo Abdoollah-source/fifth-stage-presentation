@@ -4,6 +4,54 @@
 
 const TILE_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`
 const TILE_PX = 256
+const TILE_CACHE_DB = 'monolith-elevation-tile-cache'
+let tileCachePromise = null
+
+function openTileCache() {
+  if (!('indexedDB' in window)) return Promise.resolve(null)
+  if (!tileCachePromise) {
+    tileCachePromise = new Promise((resolve) => {
+      const request = indexedDB.open(TILE_CACHE_DB, 1)
+      request.onupgradeneeded = () => request.result.createObjectStore('tiles')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => resolve(null)
+      request.onblocked = () => resolve(null)
+    })
+  }
+  return tileCachePromise
+}
+
+async function readCachedTile(key) {
+  const db = await openTileCache()
+  if (!db) return null
+  return new Promise((resolve) => {
+    const request = db.transaction('tiles', 'readonly').objectStore('tiles').get(key)
+    request.onsuccess = () => resolve(request.result || null)
+    request.onerror = () => resolve(null)
+  })
+}
+
+async function cacheTile(key, blob) {
+  const db = await openTileCache()
+  if (!db) return
+  await new Promise((resolve) => {
+    const request = db.transaction('tiles', 'readwrite').objectStore('tiles').put(blob, key)
+    request.onsuccess = resolve
+    request.onerror = resolve
+  })
+}
+
+async function getTileBlob(zoom, x, y) {
+  const key = `${zoom}/${x}/${y}`
+  const cached = await readCachedTile(key)
+  if (cached) return cached
+
+  const response = await fetch(TILE_URL(zoom, x, y))
+  if (!response.ok) throw new Error(`elevation tile ${key} → HTTP ${response.status}`)
+  const blob = await response.blob()
+  await cacheTile(key, blob)
+  return blob
+}
 
 export async function loadDem({ lat, lon, zoom, tilesAcross = 3 }) {
   const n = 2 ** zoom
@@ -24,13 +72,12 @@ export async function loadDem({ lat, lon, zoom, tilesAcross = 3 }) {
       const ty = cy + dy
       if (ty < 0 || ty >= n) continue
       jobs.push(
-        fetch(TILE_URL(zoom, tx, ty))
-          .then((r) => {
-            if (!r.ok) throw new Error(`elevation tile ${zoom}/${tx}/${ty} → HTTP ${r.status}`)
-            return r.blob()
+        getTileBlob(zoom, tx, ty)
+          .then((blob) => createImageBitmap(blob))
+          .then((img) => {
+            ctx.drawImage(img, (dx + half) * TILE_PX, (dy + half) * TILE_PX)
+            img.close()
           })
-          .then(createImageBitmap)
-          .then((img) => ctx.drawImage(img, (dx + half) * TILE_PX, (dy + half) * TILE_PX))
       )
     }
   }

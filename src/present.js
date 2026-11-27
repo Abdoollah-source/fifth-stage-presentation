@@ -10,9 +10,13 @@ export function initPresenter({
   params,
   getLabels,
   getHud3,
+  onStartIntro = () => {},
+  onStartOutro = () => {},
+  onCancelCameraMotion = () => {},
 }) {
   let currentSlide = -1
   let isPresentMode = false
+  let afterPresentation = false
   let savedState = null
 
   const activeLabels = () => (getLabels ? getLabels() : labels)
@@ -21,6 +25,7 @@ export function initPresenter({
   function goToSlide(index) {
     if (index < 0 || index >= panels.count) return
     currentSlide = index
+    afterPresentation = false
     const pose = panels.getPose(index)
     if (pose) {
       flyTo(pose.position, pose.target)
@@ -32,10 +37,18 @@ export function initPresenter({
       goToSlide(0)
     } else if (currentSlide < panels.count - 1) {
       goToSlide(currentSlide + 1)
+    } else if (isPresentMode && !afterPresentation) {
+      afterPresentation = true
+      onStartOutro()
     }
   }
 
   function prevSlide() {
+    if (afterPresentation) {
+      afterPresentation = false
+      goToSlide(currentSlide)
+      return
+    }
     if (currentSlide > 0) {
       goToSlide(currentSlide - 1)
     }
@@ -45,10 +58,13 @@ export function initPresenter({
     if (isPresentMode === enable) return
     isPresentMode = enable
     const overlay = document.querySelector('.overlay')
+    const loading = document.getElementById('loading')
     const currentL = activeLabels()
     const currentH3 = activeHud3()
 
     if (isPresentMode) {
+      currentSlide = -1
+      afterPresentation = false
       savedState = {
         gui: !gui._hidden,
         hud2: params.hud,
@@ -57,6 +73,7 @@ export function initPresenter({
         hud3Platform: currentH3?.platform ? currentH3.platform.visible : true,
         cone: cone.group.visible,
         overlay: overlay ? overlay.style.display : '',
+        loadingHidden: loading ? loading.classList.contains('hidden') : true,
         controls: controls.enabled,
       }
 
@@ -67,10 +84,13 @@ export function initPresenter({
       if (currentH3?.platform) currentH3.platform.visible = true
       cone.group.visible = false
       if (overlay) overlay.style.display = 'none'
+      if (loading) loading.classList.add('hidden')
       controls.enabled = false
 
       panels.setMode('present')
+      onStartIntro()
     } else {
+      onCancelCameraMotion()
       const currentL = activeLabels()
       const currentH3 = activeHud3()
 
@@ -82,6 +102,7 @@ export function initPresenter({
         if (currentH3?.platform) currentH3.platform.visible = savedState.hud3Platform
         cone.group.visible = savedState.cone
         if (overlay) overlay.style.display = savedState.overlay
+        if (loading) loading.classList.toggle('hidden', savedState.loadingHidden)
         controls.enabled = savedState.controls
       } else {
         gui.show(true)
@@ -141,6 +162,7 @@ export function initPresenter({
   return {
     getCurrentTarget: () => (currentSlide >= 0 ? panels.getCenter(currentSlide) : null),
     getCurrentIndex: () => currentSlide,
+    isOutro: () => isPresentMode && afterPresentation,
     getMode: () => (isPresentMode ? 'present' : 'edit'),
     setMode: setPresentMode,
     goToSlide,

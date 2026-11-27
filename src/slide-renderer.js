@@ -1,0 +1,795 @@
+import { getCachedImage, loadImageAsset } from './asset-store.js'
+import cinzelSemiBoldUrl from './fonts/Cinzel-SemiBold.ttf'
+
+let paperTextureTile = null
+let cinzelLoaded = false
+const pendingFontCallbacks = new Set()
+
+if (typeof FontFace !== 'undefined' && typeof document !== 'undefined' && document.fonts) {
+  const face = new FontFace('Cinzel', `url(${cinzelSemiBoldUrl})`, { weight: '600', style: 'normal' })
+  face.load().then((loaded) => {
+    document.fonts.add(loaded)
+    cinzelLoaded = true
+    for (const cb of pendingFontCallbacks) cb()
+    pendingFontCallbacks.clear()
+  }).catch(() => {})
+}
+
+export const SLIDE_DEFAULTS = {
+  layout: 'top',
+  padding: 'normal',
+  fontFamily: 'sans',
+  align: 'left',
+  titleSizeScale: 1.0,
+  bodySizeScale: 1.0,
+  bgType: 'solid',
+  bgColor: '#1F1C1A',
+  bgColor2: '#171513',
+  bgAngle: 135,
+  bgFadeEnabled: false,
+  bgFadeColor: '#ffffff',
+  bgFadeAngle: 180,
+  bgFadeStartOpacity: 0,
+  bgFadeEndOpacity: 0.22,
+  bgAlphaEnabled: false,
+  bgAlphaAngle: 180,
+  bgAlphaMidpoint: 0.85,
+  bgAlphaStartOpacity: 1,
+  bgAlphaMidOpacity: 1,
+  bgAlphaEndOpacity: 1,
+  bgImageId: '',
+  bgImageFit: 'cover',
+  bgImageOpacity: 1.0,
+  bgOverlayColor: '#000000',
+  bgOverlayOpacity: 0.0,
+  titleColor: '#000000',
+  bodyColor: '#000000',
+  accentColor: '#4FB3A9',
+  showDivider: true,
+  paperGrain: false,
+  contourLines: false,
+  panelBorder: false,
+}
+
+export const FONT_FAMILIES = {
+  cinzel: '"Cinzel", Georgia, "Times New Roman", serif',
+  mono: '"SF Mono", "Fira Code", ui-monospace, monospace',
+  sans: '"Segoe UI", system-ui, -apple-system, sans-serif',
+  serif: 'Georgia, "Times New Roman", serif',
+  display: '"Trebuchet MS", "Segoe UI", system-ui, sans-serif',
+  slab: '"Rockwell", "Courier New", Georgia, serif',
+}
+
+export const PADDING_RATIOS = {
+  compact: { x: 0.055, y: 0.07 },
+  normal: { x: 0.08, y: 0.10 },
+  spacious: { x: 0.12, y: 0.14 },
+}
+
+export function getPaperTextureTile() {
+  if (paperTextureTile) return paperTextureTile
+  paperTextureTile = document.createElement('canvas')
+  paperTextureTile.width = 256
+  paperTextureTile.height = 256
+  const ctx = paperTextureTile.getContext('2d')
+  for (let i = 0; i < 180; i++) {
+    const x = (i * 73) % 256
+    const y = (i * 151) % 256
+    const length = 2 + ((i * 17) % 10)
+    ctx.strokeStyle = i % 2 ? 'rgba(92, 68, 38, 0.10)' : 'rgba(255, 255, 255, 0.22)'
+    ctx.lineWidth = i % 5 === 0 ? 1.2 : 0.7
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.lineTo(x + length, y + ((i % 3) - 1))
+    ctx.stroke()
+  }
+  return paperTextureTile
+}
+
+export function resolveSlideStyle(entry) {
+  const s = (entry && entry.style && typeof entry.style === 'object') ? entry.style : {}
+  return {
+    layout: ['top', 'center', 'split', 'title-only'].includes(s.layout) ? s.layout : SLIDE_DEFAULTS.layout,
+    padding: ['compact', 'normal', 'spacious'].includes(s.padding) ? s.padding : SLIDE_DEFAULTS.padding,
+    fontFamily: FONT_FAMILIES[s.fontFamily] ? s.fontFamily : SLIDE_DEFAULTS.fontFamily,
+    align: ['left', 'center', 'right'].includes(s.align) ? s.align : SLIDE_DEFAULTS.align,
+    titleSizeScale: Number.isFinite(s.titleSizeScale) ? Math.min(2.5, Math.max(0.5, s.titleSizeScale)) : SLIDE_DEFAULTS.titleSizeScale,
+    bodySizeScale: Number.isFinite(s.bodySizeScale) ? Math.min(2.5, Math.max(0.5, s.bodySizeScale)) : SLIDE_DEFAULTS.bodySizeScale,
+    bgType: ['solid', 'linear', 'radial'].includes(s.bgType) ? s.bgType : SLIDE_DEFAULTS.bgType,
+    bgColor: typeof s.bgColor === 'string' && s.bgColor.trim() ? s.bgColor.trim() : SLIDE_DEFAULTS.bgColor,
+    bgColor2: typeof s.bgColor2 === 'string' && s.bgColor2.trim() ? s.bgColor2.trim() : SLIDE_DEFAULTS.bgColor2,
+    bgAngle: Number.isFinite(s.bgAngle) ? s.bgAngle : SLIDE_DEFAULTS.bgAngle,
+    bgFadeEnabled: Boolean(s.bgFadeEnabled),
+    bgFadeColor: typeof s.bgFadeColor === 'string' && s.bgFadeColor.trim() ? s.bgFadeColor.trim() : SLIDE_DEFAULTS.bgFadeColor,
+    bgFadeAngle: Number.isFinite(s.bgFadeAngle) ? Math.max(0, Math.min(360, s.bgFadeAngle)) : SLIDE_DEFAULTS.bgFadeAngle,
+    bgFadeStartOpacity: Number.isFinite(s.bgFadeStartOpacity) ? Math.max(0, Math.min(1, s.bgFadeStartOpacity)) : SLIDE_DEFAULTS.bgFadeStartOpacity,
+    bgFadeEndOpacity: Number.isFinite(s.bgFadeEndOpacity) ? Math.max(0, Math.min(1, s.bgFadeEndOpacity)) : SLIDE_DEFAULTS.bgFadeEndOpacity,
+    bgAlphaEnabled: Boolean(s.bgAlphaEnabled),
+    bgAlphaAngle: Number.isFinite(s.bgAlphaAngle) ? Math.max(0, Math.min(360, s.bgAlphaAngle)) : SLIDE_DEFAULTS.bgAlphaAngle,
+    bgAlphaMidpoint: Number.isFinite(s.bgAlphaMidpoint) ? Math.max(0.01, Math.min(0.99, s.bgAlphaMidpoint)) : SLIDE_DEFAULTS.bgAlphaMidpoint,
+    bgAlphaStartOpacity: Number.isFinite(s.bgAlphaStartOpacity) ? Math.max(0, Math.min(1, s.bgAlphaStartOpacity)) : SLIDE_DEFAULTS.bgAlphaStartOpacity,
+    bgAlphaMidOpacity: Number.isFinite(s.bgAlphaMidOpacity) ? Math.max(0, Math.min(1, s.bgAlphaMidOpacity)) : SLIDE_DEFAULTS.bgAlphaMidOpacity,
+    bgAlphaEndOpacity: Number.isFinite(s.bgAlphaEndOpacity) ? Math.max(0, Math.min(1, s.bgAlphaEndOpacity)) : SLIDE_DEFAULTS.bgAlphaEndOpacity,
+    bgImageId: typeof s.bgImageId === 'string' ? s.bgImageId : '',
+    bgImageFit: ['cover', 'contain', 'stretch'].includes(s.bgImageFit) ? s.bgImageFit : SLIDE_DEFAULTS.bgImageFit,
+    bgImageOpacity: Number.isFinite(s.bgImageOpacity) ? Math.min(1, Math.max(0, s.bgImageOpacity)) : SLIDE_DEFAULTS.bgImageOpacity,
+    bgOverlayColor: typeof s.bgOverlayColor === 'string' && s.bgOverlayColor.trim() ? s.bgOverlayColor.trim() : SLIDE_DEFAULTS.bgOverlayColor,
+    bgOverlayOpacity: Number.isFinite(s.bgOverlayOpacity) ? Math.min(0.85, Math.max(0, s.bgOverlayOpacity)) : SLIDE_DEFAULTS.bgOverlayOpacity,
+    titleColor: typeof s.titleColor === 'string' && s.titleColor.trim() ? s.titleColor.trim() : SLIDE_DEFAULTS.titleColor,
+    bodyColor: typeof s.bodyColor === 'string' && s.bodyColor.trim() ? s.bodyColor.trim() : SLIDE_DEFAULTS.bodyColor,
+    accentColor: typeof s.accentColor === 'string' && s.accentColor.trim() ? s.accentColor.trim() : SLIDE_DEFAULTS.accentColor,
+    showDivider: s.showDivider !== undefined ? Boolean(s.showDivider) : SLIDE_DEFAULTS.showDivider,
+    paperGrain: s.paperGrain !== undefined ? Boolean(s.paperGrain) : SLIDE_DEFAULTS.paperGrain,
+    contourLines: Boolean(s.contourLines),
+    panelBorder: Boolean(s.panelBorder),
+  }
+}
+
+export function resolveElementStyle(entry, elementKey) {
+  const slideStyle = resolveSlideStyle(entry)
+  const raw = entry?.style?.[`${elementKey}Style`]
+  const el = raw && typeof raw === 'object' ? raw : {}
+  const isTitle = elementKey === 'title'
+  const defaultColor = isTitle ? slideStyle.titleColor : slideStyle.bodyColor
+  const defaultScale = isTitle ? slideStyle.titleSizeScale : slideStyle.bodySizeScale
+
+  return {
+    fontFamily: FONT_FAMILIES[el.fontFamily] ? el.fontFamily : slideStyle.fontFamily,
+    sizeScale: Number.isFinite(el.sizeScale) ? Math.min(2.5, Math.max(0.5, el.sizeScale)) : defaultScale,
+    bold: el.bold !== undefined ? Boolean(el.bold) : isTitle,
+    italic: Boolean(el.italic),
+    underline: Boolean(el.underline),
+    align: ['left', 'center', 'right'].includes(el.align) ? el.align : slideStyle.align,
+    color: typeof el.color === 'string' && el.color.trim() ? el.color.trim() : defaultColor,
+    gradientEnabled: Boolean(el.gradientEnabled),
+    gradientColor2: typeof el.gradientColor2 === 'string' && el.gradientColor2.trim() ? el.gradientColor2.trim() : slideStyle.accentColor,
+    gradientAngle: Number.isFinite(el.gradientAngle) ? el.gradientAngle : 90,
+    shadowEnabled: Boolean(el.shadowEnabled),
+    shadowColor: typeof el.shadowColor === 'string' && el.shadowColor.trim() ? el.shadowColor.trim() : '#000000',
+    shadowBlur: Number.isFinite(el.shadowBlur) ? Math.min(40, Math.max(0, el.shadowBlur)) : 12,
+    shadowOffsetY: Number.isFinite(el.shadowOffsetY) ? el.shadowOffsetY : 4,
+  }
+}
+
+function buildCanvasFont(elStyle, sizePx, defaultWeight = '500') {
+  const italicPart = elStyle.italic ? 'italic ' : ''
+  const weightPart = elStyle.bold ? 'bold ' : `${defaultWeight} `
+  const stack = FONT_FAMILIES[elStyle.fontFamily] || FONT_FAMILIES.mono
+  return `${italicPart}${weightPart}${sizePx}px ${stack}`
+}
+
+function wrapText(ctx, text, maxWidth, font) {
+  ctx.font = font
+  const paragraphs = String(text).split(/\r?\n/)
+  const lines = []
+  for (const para of paragraphs) {
+    const trimmed = para.trim()
+    if (!trimmed) {
+      lines.push('')
+      continue
+    }
+    const words = trimmed.split(/\s+/)
+    let cur = words[0] || ''
+    for (let i = 1; i < words.length; i++) {
+      const testLine = `${cur} ${words[i]}`
+      if (ctx.measureText(testLine).width <= maxWidth) {
+        cur = testLine
+      } else {
+        lines.push(cur)
+        cur = words[i]
+      }
+    }
+    if (cur) lines.push(cur)
+  }
+  return lines
+}
+
+function getAlignX(align, boxX, boxW) {
+  if (align === 'center') return boxX + boxW / 2
+  if (align === 'right') return boxX + boxW
+  return boxX
+}
+
+function drawTopographicLines(ctx, cw, ch) {
+  ctx.save()
+  ctx.strokeStyle = 'rgba(244, 239, 230, 0.05)'
+  ctx.lineWidth = Math.max(1, cw * 0.00055)
+  const centerX = cw * 0.57
+  const centerY = ch * 0.53
+  for (let ring = 0; ring < 6; ring++) {
+    const radiusX = cw * (0.10 + ring * 0.085)
+    const radiusY = ch * (0.11 + ring * 0.13)
+    ctx.beginPath()
+    for (let point = 0; point <= 96; point++) {
+      const angle = point / 96 * Math.PI * 2
+      const wobble = 1 + 0.055 * Math.sin(angle * 3 + ring * 0.82) + 0.025 * Math.sin(angle * 7 - ring * 0.46)
+      const x = centerX + Math.cos(angle) * radiusX * wobble
+      const y = centerY + Math.sin(angle) * radiusY * wobble
+      if (point === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.closePath()
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function applyBackground(ctx, cw, ch, style, onImageReady, { preserveOpacity = false } = {}) {
+  if (style.bgType === 'linear') {
+    const rad = (style.bgAngle * Math.PI) / 180
+    const cx = cw / 2
+    const cy = ch / 2
+    const halfLen = Math.hypot(cw, ch) / 2
+    const dx = Math.sin(rad) * halfLen
+    const dy = -Math.cos(rad) * halfLen
+    const grad = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
+    grad.addColorStop(0, style.bgColor)
+    grad.addColorStop(1, style.bgColor2)
+    ctx.fillStyle = grad
+  } else if (style.bgType === 'radial') {
+    const grad = ctx.createRadialGradient(cw / 2, ch / 2, 0, cw / 2, ch / 2, Math.max(cw, ch) * 0.65)
+    grad.addColorStop(0, style.bgColor)
+    grad.addColorStop(1, style.bgColor2)
+    ctx.fillStyle = grad
+  } else {
+    ctx.fillStyle = style.bgColor
+  }
+  ctx.fillRect(0, 0, cw, ch)
+
+  if (style.bgImageId) {
+    const img = getCachedImage(style.bgImageId)
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      ctx.save()
+      ctx.globalAlpha = style.bgImageOpacity
+      if (style.bgImageFit === 'stretch') {
+        ctx.drawImage(img, 0, 0, cw, ch)
+      } else {
+        const imgAspect = img.naturalWidth / img.naturalHeight
+        const canvasAspect = cw / ch
+        let drawW = cw
+        let drawH = ch
+        if (style.bgImageFit === 'contain') {
+          if (imgAspect > canvasAspect) {
+            drawH = cw / imgAspect
+          } else {
+            drawW = ch * imgAspect
+          }
+        } else {
+          // cover
+          if (imgAspect > canvasAspect) {
+            drawW = ch * imgAspect
+          } else {
+            drawH = cw / imgAspect
+          }
+        }
+        ctx.drawImage(img, (cw - drawW) / 2, (ch - drawH) / 2, drawW, drawH)
+      }
+      ctx.restore()
+    } else if (onImageReady) {
+      loadImageAsset(style.bgImageId, onImageReady)
+    }
+  }
+
+  if (style.bgFadeEnabled) {
+    const rad = (style.bgFadeAngle * Math.PI) / 180
+    const cx = cw / 2
+    const cy = ch / 2
+    const halfLen = Math.hypot(cw, ch) / 2
+    const dx = Math.sin(rad) * halfLen
+    const dy = -Math.cos(rad) * halfLen
+    const gradient = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
+    const match = /^#?([\da-f]{3}|[\da-f]{6})$/i.exec(style.bgFadeColor)
+    const hex = match?.[1] || 'ffffff'
+    const rgb = hex.length === 3
+      ? hex.split('').map((value) => parseInt(value + value, 16))
+      : [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)]
+    const rgba = (opacity) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${opacity})`
+    gradient.addColorStop(0, rgba(style.bgFadeStartOpacity))
+    gradient.addColorStop(1, rgba(style.bgFadeEndOpacity))
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, cw, ch)
+  }
+
+  if (style.bgOverlayOpacity > 0) {
+    ctx.save()
+    ctx.globalAlpha = style.bgOverlayOpacity
+    ctx.fillStyle = style.bgOverlayColor
+    ctx.fillRect(0, 0, cw, ch)
+    ctx.restore()
+  }
+
+  if (style.contourLines) drawTopographicLines(ctx, cw, ch)
+
+  if (style.bgAlphaEnabled && !preserveOpacity) {
+    const rad = (style.bgAlphaAngle * Math.PI) / 180
+    const cx = cw / 2
+    const cy = ch / 2
+    const halfLen = Math.hypot(cw, ch) / 2
+    const dx = Math.sin(rad) * halfLen
+    const dy = -Math.cos(rad) * halfLen
+    const gradient = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
+    gradient.addColorStop(0, `rgba(0, 0, 0, ${style.bgAlphaStartOpacity})`)
+    gradient.addColorStop(style.bgAlphaMidpoint, `rgba(0, 0, 0, ${style.bgAlphaMidOpacity})`)
+    gradient.addColorStop(1, `rgba(0, 0, 0, ${style.bgAlphaEndOpacity})`)
+    ctx.save()
+    ctx.globalCompositeOperation = 'destination-in'
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, cw, ch)
+    ctx.restore()
+  }
+
+  // A soft, inset highlight gives the glass a faint illuminated inner edge.
+  const inset = Math.max(4, Math.round(Math.min(cw, ch) * 0.008))
+  const radius = Math.min(cw, ch) * 0.025
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(inset, inset, cw - inset * 2, ch - inset * 2, radius)
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)'
+  ctx.lineWidth = Math.max(2, Math.round(Math.min(cw, ch) * 0.006))
+  ctx.shadowColor = 'rgba(255, 255, 255, 0.16)'
+  ctx.shadowBlur = Math.max(3, Math.round(Math.min(cw, ch) * 0.012))
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawFreeformElements(ctx, entry, cw, ch, scaleFactor, onImageReady, skipElement) {
+  const regions = {}
+  const style = resolveSlideStyle(entry)
+  const contentBottom = style.bgAlphaEnabled ? ch * style.bgAlphaMidpoint : ch
+  for (const element of entry.elements) {
+    if (!element || typeof element.id !== 'string') continue
+    const x = Math.max(0, Math.min(1, Number(element.x) || 0)) * cw
+    const y = Math.max(0, Math.min(1, Number(element.y) || 0)) * ch
+    const w = Math.max(0.01, Math.min(1, Number(element.w) || 0.4)) * cw
+    const h = Math.max(0.01, Math.min(1, Number(element.h) || 0.12)) * ch
+    regions[element.id] = { x: x / cw, y: y / ch, w: w / cw, h: h / ch }
+    if (element.legacy || skipElement === element.id) continue
+
+    if (element.type === 'image') {
+      const img = getCachedImage(element.assetId)
+      if (img?.naturalWidth && img?.naturalHeight) {
+        if (element.fit === 'stretch') {
+          ctx.drawImage(img, x, y, w, h)
+        } else {
+          const fitScale = Math.min(w / img.naturalWidth, h / img.naturalHeight)
+          const drawW = img.naturalWidth * fitScale
+          const drawH = img.naturalHeight * fitScale
+          ctx.drawImage(img, x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH)
+        }
+      } else if (element.assetId && onImageReady) {
+        loadImageAsset(element.assetId, onImageReady)
+      }
+      continue
+    }
+
+    const textHeight = Math.min(h, Math.max(0, contentBottom - y))
+    if (textHeight <= 0) continue
+
+    const kind = element.type === 'title' || element.type === 'subtitle'
+      ? element.type
+      : element.type === 'bullets' ? 'bullets' : 'body'
+    const resolved = resolveElementStyle(entry, kind)
+    const style = { ...resolved, ...(element.style || {}) }
+    const fontSize = Math.max(12, ch * (element.type === 'title' ? 0.068 : element.type === 'subtitle' ? 0.044 : 0.04) * (Number(style.sizeScale) || 1))
+    const lineHeight = fontSize * 1.35
+    const text = element.type === 'bullets'
+      ? (Array.isArray(element.items) ? element.items.map((item) => `• ${item}`).join('\n') : '')
+      : String(element.text || '')
+    const lines = wrapText(ctx, text, w, buildCanvasFont(style, fontSize, element.type === 'title' ? 'bold' : '500'))
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(x, y, w, textHeight)
+    ctx.clip()
+    ctx.font = buildCanvasFont(style, fontSize, element.type === 'title' ? 'bold' : '500')
+    const align = ['left', 'center', 'right'].includes(style.align) ? style.align : 'left'
+    const anchorX = getAlignX(align, x, w)
+    let lineY = y + fontSize
+    for (const line of lines) {
+      if (lineY > y + textHeight) break
+      drawStyledTextLine(ctx, line, anchorX, lineY, align, fontSize, style, scaleFactor)
+      lineY += lineHeight
+    }
+    ctx.restore()
+  }
+  return regions
+}
+
+function drawStyledTextLine(ctx, text, anchorX, y, align, fontSize, elStyle, scaleFactor) {
+  if (!text) return
+  ctx.save()
+  ctx.textAlign = align
+  ctx.textBaseline = 'alphabetic'
+
+  if (elStyle.shadowEnabled) {
+    ctx.shadowColor = elStyle.shadowColor
+    ctx.shadowBlur = elStyle.shadowBlur * scaleFactor
+    ctx.shadowOffsetX = 0
+    ctx.shadowOffsetY = elStyle.shadowOffsetY * scaleFactor
+  }
+
+  const metrics = ctx.measureText(text)
+  const textW = Math.max(1, metrics.width)
+  let leftX = anchorX
+  if (align === 'center') leftX = anchorX - textW / 2
+  else if (align === 'right') leftX = anchorX - textW
+
+  if (elStyle.gradientEnabled) {
+    const rad = (elStyle.gradientAngle * Math.PI) / 180
+    const cx = leftX + textW / 2
+    const cy = y - fontSize * 0.35
+    const dx = Math.sin(rad) * (textW / 2)
+    const dy = -Math.cos(rad) * (fontSize * 0.6)
+    const grad = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
+    grad.addColorStop(0, elStyle.color)
+    grad.addColorStop(1, elStyle.gradientColor2)
+    ctx.fillStyle = grad
+  } else {
+    ctx.fillStyle = elStyle.color
+  }
+
+  ctx.save()
+  ctx.shadowColor = 'transparent'
+  ctx.lineJoin = 'round'
+  ctx.miterLimit = 2
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = Math.max(1.2, fontSize * 0.032)
+  ctx.strokeText(text, anchorX, y)
+  ctx.restore()
+
+  ctx.fillText(text, anchorX, y)
+
+  if (elStyle.underline) {
+    ctx.shadowColor = 'transparent'
+    ctx.strokeStyle = ctx.fillStyle
+    ctx.lineWidth = Math.max(1.5, fontSize * 0.065)
+    const uy = y + fontSize * 0.12
+    ctx.beginPath()
+    ctx.moveTo(leftX, uy)
+    ctx.lineTo(leftX + textW, uy)
+    ctx.stroke()
+  }
+
+  ctx.restore()
+}
+
+export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048, paperOnly = false, backgroundOnly = false, contentOnly = false, transmissionOnly = false, onImageReady = null, skipElement = null } = {}) {
+  const safeW = Math.max(0.1, Number(w) || 5.5)
+  const safeH = Math.max(0.1, Number(h) || 3.09375)
+  const longSide = Math.max(256, Math.round(longSideTarget))
+
+  let cw
+  let ch
+  if (safeW >= safeH) {
+    cw = longSide
+    ch = Math.max(256, Math.round(longSide * (safeH / safeW)))
+  } else {
+    ch = longSide
+    cw = Math.max(256, Math.round(longSide * (safeW / safeH)))
+  }
+
+  if (!cinzelLoaded && onImageReady && !paperOnly && !backgroundOnly && !transmissionOnly) {
+    pendingFontCallbacks.add(onImageReady)
+  }
+
+  if (canvas.width !== cw) canvas.width = cw
+  if (canvas.height !== ch) canvas.height = ch
+
+  const ctx = canvas.getContext('2d')
+  const style = resolveSlideStyle(entry)
+  const scaleFactor = ch / 1152
+
+  if (transmissionOnly) {
+    const alphaAt = (t) => {
+      if (!style.bgAlphaEnabled) return 0.28
+      const mid = style.bgAlphaMidpoint
+      if (t <= mid) return 1 - (style.bgAlphaStartOpacity + (style.bgAlphaMidOpacity - style.bgAlphaStartOpacity) * (t / mid))
+      return 1 - (style.bgAlphaMidOpacity + (style.bgAlphaEndOpacity - style.bgAlphaMidOpacity) * ((t - mid) / (1 - mid)))
+    }
+    const rad = (style.bgAlphaAngle * Math.PI) / 180
+    const cx = cw / 2
+    const cy = ch / 2
+    const halfLen = Math.hypot(cw, ch) / 2
+    const dx = Math.sin(rad) * halfLen
+    const dy = -Math.cos(rad) * halfLen
+    const gradient = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
+    gradient.addColorStop(0, `rgb(${Math.round(alphaAt(0) * 255)}, ${Math.round(alphaAt(0) * 255)}, ${Math.round(alphaAt(0) * 255)})`)
+    gradient.addColorStop(style.bgAlphaMidpoint, `rgb(${Math.round(alphaAt(style.bgAlphaMidpoint) * 255)}, ${Math.round(alphaAt(style.bgAlphaMidpoint) * 255)}, ${Math.round(alphaAt(style.bgAlphaMidpoint) * 255)})`)
+    gradient.addColorStop(1, `rgb(${Math.round(alphaAt(1) * 255)}, ${Math.round(alphaAt(1) * 255)}, ${Math.round(alphaAt(1) * 255)})`)
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, cw, ch)
+    return { width: cw, height: ch, regions: {} }
+  }
+
+  if (contentOnly) ctx.clearRect(0, 0, cw, ch)
+  else applyBackground(ctx, cw, ch, style, onImageReady, { preserveOpacity: backgroundOnly })
+
+  const regions = { title: null, subtitle: null, body: null, bullets: null }
+
+  if (paperOnly || backgroundOnly) {
+    if (style.paperGrain) {
+      ctx.fillStyle = ctx.createPattern(getPaperTextureTile(), 'repeat')
+      ctx.fillRect(0, 0, cw, ch)
+    }
+    return { width: cw, height: ch, regions }
+  }
+
+  if (Array.isArray(entry?.elements)) {
+    let regions = {}
+    if (entry.legacyContent) {
+      const legacyKey = entry.elements.find((item) => item.id === skipElement)?.legacyKey || skipElement
+      const legacyEntry = {
+        ...entry,
+        title: entry.legacyContent.title || '',
+        subtitle: entry.legacyContent.subtitle || '',
+        body: entry.legacyContent.body || '',
+        bullets: entry.legacyContent.bullets || [],
+        style: { ...(entry.style || {}), paperGrain: false },
+        elements: undefined,
+      }
+      const legacy = renderSlideToCanvas(canvas, legacyEntry, safeW, safeH, {
+        longSideTarget: longSide,
+        onImageReady,
+        skipElement: legacyKey,
+        contentOnly,
+      })
+      regions = legacy.regions
+    }
+    const elementRegions = drawFreeformElements(ctx, entry, cw, ch, scaleFactor, onImageReady, skipElement)
+    Object.assign(regions, elementRegions)
+    if (style.paperGrain && !contentOnly) {
+      ctx.fillStyle = ctx.createPattern(getPaperTextureTile(), 'repeat')
+      ctx.fillRect(0, 0, cw, ch)
+    }
+    return { width: cw, height: ch, regions }
+  }
+
+  const pad = PADDING_RATIOS[style.padding] || PADDING_RATIOS.normal
+  const marginX = cw * pad.x
+  const marginY = ch * pad.y
+  const availW = cw - marginX * 2
+  const contentBottom = style.bgAlphaEnabled ? ch * style.bgAlphaMidpoint : ch
+  const availH = Math.max(1, contentBottom - marginY * 2)
+
+  const titleText = entry?.title ? String(entry.title) : ''
+  const subtitleText = entry?.subtitle ? String(entry.subtitle) : ''
+  const bodyText = entry?.body ? String(entry.body) : ''
+  const rawBullets = entry?.bullets || []
+  const bullets = (Array.isArray(rawBullets) ? rawBullets : [String(rawBullets)])
+    .map((b) => String(b).trim())
+    .filter((b) => b.length > 0)
+
+  const titleEl = resolveElementStyle(entry, 'title')
+  const subtitleEl = resolveElementStyle(entry, 'subtitle')
+  const bodyEl = resolveElementStyle(entry, 'body')
+  const bulletsEl = resolveElementStyle(entry, 'bullets')
+
+  const isSplit = style.layout === 'split'
+  const isTitleOnly = style.layout === 'title-only'
+  const leftW = isSplit ? availW * 0.42 : availW
+  const rightX = isSplit ? marginX + availW * 0.48 : marginX
+  const rightW = isSplit ? availW * 0.52 : availW
+
+  const baseTitleFactor = isTitleOnly ? 0.088 : 0.068
+  let titleSize = Math.round(ch * baseTitleFactor * titleEl.sizeScale)
+  let subtitleSize = Math.round(ch * 0.044 * subtitleEl.sizeScale)
+  let bodySize = Math.round(ch * 0.040 * bodyEl.sizeScale)
+  let bulletsSize = Math.round(ch * 0.040 * bulletsEl.sizeScale)
+
+  let titleLines = []
+  let subtitleLines = []
+  let bodyLines = []
+  let bulletLineSets = []
+  let titleLineHeight = 0
+  let subtitleLineHeight = 0
+  let bodyLineHeight = 0
+  let bulletsLineHeight = 0
+  let bulletGap = 0
+  let titleGap = 0
+  let bodyGap = 0
+
+  for (let pass = 0; pass < 7; pass++) {
+    const titleFont = buildCanvasFont(titleEl, titleSize, 'bold')
+    const subtitleFont = buildCanvasFont(subtitleEl, subtitleSize, '500')
+    const bodyFont = buildCanvasFont(bodyEl, bodySize, '500')
+    const bulletsFont = buildCanvasFont(bulletsEl, bulletsSize, '500')
+
+    titleLineHeight = titleSize * 1.30
+    subtitleLineHeight = subtitleSize * 1.40
+    bodyLineHeight = bodySize * 1.55
+    bulletsLineHeight = bulletsSize * 1.55
+    bulletGap = bulletsSize * 0.75
+    titleGap = titleSize * 0.85
+    bodyGap = bodySize * 0.85
+    const bulletIndent = bulletsEl.align === 'left' ? bulletsSize * 1.5 : 0
+
+    titleLines = titleText ? wrapText(ctx, titleText, leftW, titleFont) : []
+    subtitleLines = subtitleText ? wrapText(ctx, subtitleText, leftW, subtitleFont) : []
+    bodyLines = !isTitleOnly && bodyText ? wrapText(ctx, bodyText, rightW, bodyFont) : []
+    bulletLineSets = !isTitleOnly ? bullets.map((b) => wrapText(ctx, b, rightW - bulletIndent, bulletsFont)) : []
+
+    const headerH =
+      titleLines.length * titleLineHeight +
+      (titleLines.length > 0 && subtitleLines.length > 0 ? titleSize * 0.25 : 0) +
+      subtitleLines.length * subtitleLineHeight +
+      (titleLines.length > 0 || subtitleLines.length > 0 ? titleGap : 0)
+
+    const totalBulletLines = bulletLineSets.reduce((sum, lines) => sum + lines.length, 0)
+    const contentH =
+      bodyLines.length * bodyLineHeight +
+      (bodyLines.length > 0 && bulletLineSets.length > 0 ? bodyGap : 0) +
+      totalBulletLines * bulletsLineHeight +
+      Math.max(0, bulletLineSets.length - 1) * bulletGap
+
+    const totalH = isSplit ? Math.max(headerH, contentH) : headerH + contentH
+
+    if (totalH <= availH || pass === 6) {
+      break
+    }
+    const scale = Math.min(0.92, (availH / Math.max(1, totalH)) * 0.95)
+    titleSize = Math.max(18, Math.round(titleSize * scale))
+    subtitleSize = Math.max(14, Math.round(subtitleSize * scale))
+    bodySize = Math.max(13, Math.round(bodySize * scale))
+    bulletsSize = Math.max(13, Math.round(bulletsSize * scale))
+  }
+
+  const totalBulletLines = bulletLineSets.reduce((sum, lines) => sum + lines.length, 0)
+  const headerH =
+    titleLines.length * titleLineHeight +
+    (titleLines.length > 0 && subtitleLines.length > 0 ? titleSize * 0.25 : 0) +
+    subtitleLines.length * subtitleLineHeight +
+    (titleLines.length > 0 || subtitleLines.length > 0 ? titleGap : 0)
+  const contentH =
+    bodyLines.length * bodyLineHeight +
+    (bodyLines.length > 0 && bulletLineSets.length > 0 ? bodyGap : 0) +
+    totalBulletLines * bulletsLineHeight +
+    Math.max(0, bulletLineSets.length - 1) * bulletGap
+  const combinedH = isSplit ? Math.max(headerH, contentH) : headerH + contentH
+
+  const shouldCenterVertically = style.layout === 'center' || isTitleOnly
+  const startYOffset = shouldCenterVertically ? Math.max(0, (availH - combinedH) / 2) : 0
+
+  // Draw Title
+  let curY = marginY + startYOffset + titleSize
+  if (titleLines.length > 0) {
+    const titleTop = curY - titleSize
+    ctx.font = buildCanvasFont(titleEl, titleSize, 'bold')
+    const anchorX = getAlignX(titleEl.align, marginX, leftW)
+    for (const line of titleLines) {
+      if (skipElement !== 'title') {
+        drawStyledTextLine(ctx, line, anchorX, curY, titleEl.align, titleSize, titleEl, scaleFactor)
+      }
+      curY += titleLineHeight
+    }
+    regions.title = {
+      x: marginX / cw,
+      y: Math.max(0, (titleTop - 4) / ch),
+      w: leftW / cw,
+      h: Math.min(1, (titleLines.length * titleLineHeight + 8) / ch),
+    }
+  }
+
+  // Draw Subtitle
+  if (subtitleLines.length > 0) {
+    if (titleLines.length > 0) curY += titleSize * 0.25
+    else curY = marginY + startYOffset + subtitleSize
+    const subTop = curY - subtitleSize
+    if (skipElement !== 'subtitle') {
+      ctx.save()
+      ctx.globalAlpha = 0.88
+      ctx.font = buildCanvasFont(subtitleEl, subtitleSize, '500')
+      const anchorX = getAlignX(subtitleEl.align, marginX, leftW)
+      for (const line of subtitleLines) {
+        drawStyledTextLine(ctx, line, anchorX, curY, subtitleEl.align, subtitleSize, subtitleEl, scaleFactor)
+        curY += subtitleLineHeight
+      }
+      ctx.restore()
+    } else {
+      curY += subtitleLines.length * subtitleLineHeight
+    }
+    regions.subtitle = {
+      x: marginX / cw,
+      y: Math.max(0, (subTop - 4) / ch),
+      w: leftW / cw,
+      h: Math.min(1, (subtitleLines.length * subtitleLineHeight + 8) / ch),
+    }
+  }
+
+  // Accent divider
+  if (titleLines.length > 0 || subtitleLines.length > 0) {
+    curY += titleGap * 0.35
+    if (style.showDivider) {
+      const lineW = Math.min(leftW * 0.35, 320)
+      let lineStartX = marginX
+      if (titleEl.align === 'center') lineStartX = marginX + (leftW - lineW) / 2
+      else if (titleEl.align === 'right') lineStartX = marginX + leftW - lineW
+
+      ctx.strokeStyle = style.accentColor
+      ctx.lineWidth = Math.max(2, Math.round(ch * 0.0035))
+      ctx.beginPath()
+      ctx.moveTo(lineStartX, curY)
+      ctx.lineTo(lineStartX + lineW, curY)
+      ctx.stroke()
+    }
+    curY += titleGap * 0.65
+  }
+
+  // Draw Body & Bullets
+  if (!isTitleOnly) {
+    let bodyY = isSplit
+      ? marginY + (shouldCenterVertically ? startYOffset : 0) + bodySize
+      : (titleLines.length > 0 || subtitleLines.length > 0 ? curY : marginY + startYOffset + bodySize)
+
+    if (bodyLines.length > 0) {
+      const bodyTop = bodyY - bodySize
+      ctx.font = buildCanvasFont(bodyEl, bodySize, '500')
+      const bodyAnchorX = getAlignX(bodyEl.align, rightX, rightW)
+      for (const line of bodyLines) {
+        if (skipElement !== 'body') {
+          drawStyledTextLine(ctx, line, bodyAnchorX, bodyY, bodyEl.align, bodySize, bodyEl, scaleFactor)
+        }
+        bodyY += bodyLineHeight
+      }
+      regions.body = {
+        x: rightX / cw,
+        y: Math.max(0, (bodyTop - 4) / ch),
+        w: rightW / cw,
+        h: Math.min(1, (bodyLines.length * bodyLineHeight + 8) / ch),
+      }
+      if (bulletLineSets.length > 0) {
+        bodyY += bodyGap
+      }
+    }
+
+    if (bulletLineSets.length > 0) {
+      const bulletsTop = bodyY - bulletsSize
+      const bulletIndent = bulletsEl.align === 'left' ? bulletsSize * 1.5 : 0
+      const bulletsFont = buildCanvasFont(bulletsEl, bulletsSize, '500')
+      ctx.font = bulletsFont
+      const bulletsAnchorX = getAlignX(bulletsEl.align, rightX, rightW)
+
+      for (let i = 0; i < bulletLineSets.length; i++) {
+        const lines = bulletLineSets[i]
+        if (lines.length === 0) continue
+
+        if (skipElement !== 'bullets' && bulletsEl.align === 'left') {
+          ctx.fillStyle = style.accentColor
+          const bulletMarkerY = bodyY - bulletsSize * 0.32
+          const bulletSize = bulletsSize * 0.28
+          ctx.fillRect(rightX + bulletsSize * 0.1, bulletMarkerY - bulletSize / 2, bulletSize, bulletSize)
+        }
+
+        for (let j = 0; j < lines.length; j++) {
+          if (skipElement !== 'bullets') {
+            const textLine = bulletsEl.align !== 'left' && j === 0 ? `▪ ${lines[j]}` : lines[j]
+            drawStyledTextLine(
+              ctx,
+              textLine,
+              bulletsAnchorX + bulletIndent,
+              bodyY,
+              bulletsEl.align,
+              bulletsSize,
+              bulletsEl,
+              scaleFactor,
+            )
+          }
+          bodyY += bulletsLineHeight
+        }
+        bodyY += bulletGap
+      }
+
+      regions.bullets = {
+        x: rightX / cw,
+        y: Math.max(0, (bulletsTop - 4) / ch),
+        w: rightW / cw,
+        h: Math.min(1, Math.max(bulletsLineHeight, bodyY - bulletsTop) / ch),
+      }
+    }
+  }
+
+    if (style.paperGrain && !contentOnly) {
+    ctx.fillStyle = ctx.createPattern(getPaperTextureTile(), 'repeat')
+    ctx.fillRect(0, 0, cw, ch)
+  }
+
+  return { width: cw, height: ch, regions }
+}
