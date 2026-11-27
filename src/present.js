@@ -64,7 +64,7 @@ export function initPresenter({
       hud2.setVisible(false)
       if (currentL) currentL.visible = false
       if (currentH3?.lines) currentH3.lines.visible = false
-      if (currentH3?.platform) currentH3.platform.visible = false
+      if (currentH3?.platform) currentH3.platform.visible = true
       cone.group.visible = false
       if (overlay) overlay.style.display = 'none'
       controls.enabled = false

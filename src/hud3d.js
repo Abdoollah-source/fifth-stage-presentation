@@ -238,6 +238,9 @@ export function createHud3D(seed, pois, { ink, accent }) {
   const ringA = flatPlane(canvasTex(1024, (ctx, s) => drawDashRing(ctx, s, ink, 0.86, 24)), 10.6, baseY + 0.02, 0.85)
   const ringB = flatPlane(canvasTex(1024, (ctx, s) => drawDashRing(ctx, s, accent, 0.62, 48)), 8.0, baseY + 0.03, 0.7)
   const sweep = flatPlane(canvasTex(1024, (ctx, s) => drawSweep(ctx, s, accent)), 12.2, baseY + 0.01, 0.8)
+  ringA.visible = false
+  ringB.visible = false
+  sweep.visible = false
   platform.add(dial, ringA, ringB, sweep)
   group.add(platform)
 
@@ -281,6 +284,9 @@ export function createHud3D(seed, pois, { ink, accent }) {
     group,
     lines,
     platform,
+    get hasPulses() {
+      return pulses.length > 0
+    },
     pulse() {
       const p = flatPlane(pulseTex, 1, baseY + 0.05, 0.8)
       p.userData.age = 0
@@ -288,10 +294,12 @@ export function createHud3D(seed, pois, { ink, accent }) {
       pulses.push(p)
     },
     update(dt, t, { ringSpeed, sweepSpeed }) {
-      ringA.rotation.z += 0.11 * ringSpeed * dt
-      ringB.rotation.z -= 0.07 * ringSpeed * dt
-      sweep.rotation.z -= sweepSpeed * dt
-      dial.material.opacity = 0.88 + Math.sin(t * 1.8) * 0.07
+      if (platform.visible) {
+        if (ringA.visible) ringA.rotation.z += 0.11 * ringSpeed * dt
+        if (ringB.visible) ringB.rotation.z -= 0.07 * ringSpeed * dt
+        if (sweep.visible) sweep.rotation.z -= sweepSpeed * dt
+        dial.material.opacity = 0.88 + Math.sin(t * 1.8) * 0.07
+      }
       for (let i = pulses.length - 1; i >= 0; i--) {
         const p = pulses[i]
         p.userData.age += dt

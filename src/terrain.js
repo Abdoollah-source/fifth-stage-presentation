@@ -149,6 +149,16 @@ if (uScanT >= 0.0) {
   totalEmissiveRadiance += uScanColor * band * fade * 0.5;
 }`
         )
+        .replace(
+          '#include <fog_fragment>',
+          `#include <fog_fragment>
+// Blend only the outer terrain border into the existing fog/background color.
+{
+  float terrainEdge = max(abs(vWorldPos.x), abs(vWorldPos.z));
+  float terrainEdgeFade = 1.0 - smoothstep(${(TERRAIN_SIZE * 0.5 - 4).toFixed(1)}, ${(TERRAIN_SIZE * 0.5).toFixed(1)}, terrainEdge);
+  gl_FragColor.rgb = mix(fogColor, gl_FragColor.rgb, terrainEdgeFade);
+}`
+        )
     }
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material)
     this.mesh.receiveShadow = true

@@ -17,7 +17,7 @@ import {
   Effect,
   BlendFunction,
 } from 'postprocessing'
-import { Terrain } from './terrain.js'
+import { Terrain, FLOOR_Y } from './terrain.js'
 import { createCone } from './cone.js'
 import { createLabels, disposeLabels } from './labels.js'
 import { createHud3D, findPois } from './hud3d.js'
@@ -25,6 +25,7 @@ import { createHud2D } from './hud2d.js'
 import { loadDem } from './dem.js'
 import slidesData from './slides.json'
 import { createSlidePanels } from './slides.js'
+import { createOpeningTitle } from './opening-title.js'
 import { initPresenter } from './present.js'
 
 // ------------------------------------------------------------------ params
@@ -62,19 +63,19 @@ const params = {
   resolution: 1024,
 
   // surface material
-  color: '#c2c2c2',
+  color: '#918d8d',
   roughness: 1.0,
-  roughnessVariation: 0.5,
-  roughnessScale: 1,
-  bumpScale: 0.2,
+  roughnessVariation: 0.27,
+  roughnessScale: 3.5,
+  bumpScale: 1.6,
   envMapIntensity: 1.5,
 
   // camera & depth of field
-  fov: 43,
+  fov: 40,
   autoFocus: true,
-  focusDistance: 24.74,
+  focusDistance: 39.47152,
   focusRange: 25,
-  bokehScale: 0,
+  bokehScale: 7.2,
 
   // map overlay
   mapTint: 1.0,
@@ -84,20 +85,20 @@ const params = {
   gradMid1: '#ffffff',
   gradMid2: '#ffffff',
   gradHigh: '#ffa861',
-  gradMid1Pos: 0.35,
-  gradMid2Pos: 0.36,
-  slopeTint: 0.5,
-  contourInterval: 0.11,
+  gradMid1Pos: 0.53,
+  gradMid2Pos: 0.81,
+  slopeTint: 0.92,
+  contourInterval: 0.14,
   contourOpacity: 1,
   contourColor: '#000000',
-  gridStep: 5,
-  gridOpacity: 1,
-  labels: true,
+  gridStep: 14,
+  gridOpacity: 0.54,
+  labels: false,
 
   // HUD
   hud: true,
   hudOpacity: 1,
-  uiBlur: 9,
+  uiBlur: 11,
   uiBgOpacity: 0.4,
   hudAccent: '#ff4d00',
   hudInk: '#17191b',
@@ -107,24 +108,24 @@ const params = {
   scanWidth: 0.8,
   scanBlur: 0.86,
   scanDispHeight: 1.16,
-  scanDispFalloff: 1.2,
+  scanDispFalloff: 2.2,
 
   // look
-  exposure: 0.96,
-  contrast: 0.07,
-  saturation: -0.35,
-  vignette: 0.6,
-  grain: 0.35,
-  fogNear: 35.5,
-  fogFar: 50,
+  exposure: 0.6,
+  contrast: 0.21,
+  saturation: -0.18,
+  vignette: 0.78,
+  grain: 0,
+  fogNear: 42.5,
+  fogFar: 56,
   fogColor: '#ffffff',
   surveyLines: true,
 
   // motion
   coneSpin: 0,
   coneTilt: 0,
-  coneDrift: 0,
-  bob: 0,
+  coneDrift: 0.3,
+  bob: 0.08,
   ringSpeed: 1.0,
   flyDuration: 1.8,
   flyEasing: 'smooth',
@@ -142,11 +143,13 @@ const params = {
   // performance
   pixelRatio: Math.min(window.devicePixelRatio, 2),
   shadowMode: 'dynamic',
+  frameRateCap: 30,
   shadowRes: 2048,
 
   // slide panels
   slideTextBrightness: 1.25,
   slideTextSharpness: 1.0,
+  idleMotion: 0.35,
 
   // light
   sunIntensity: 8.3,
@@ -155,6 +158,104 @@ const params = {
   hemiIntensity: 0.0,
   envLight: 0.3,
   shadowSoftness: 15,
+}
+
+const SETTINGS_STORAGE_KEY = 'monolith-terrain-settings-v1'
+let storedSettings = null
+
+try {
+  const saved = localStorage.getItem(SETTINGS_STORAGE_KEY)
+  if (saved) storedSettings = JSON.parse(saved)
+} catch {
+  // Keep the source defaults when browser storage is unavailable or invalid.
+}
+
+function restoreSettings(target, saved) {
+  if (!saved || typeof saved !== 'object') return
+  for (const key of Object.keys(target)) {
+    if (!Object.prototype.hasOwnProperty.call(saved, key)) continue
+    const current = target[key]
+    const value = saved[key]
+    const valid = Array.isArray(current)
+      ? Array.isArray(value) && value.length === current.length && value.every(Number.isFinite)
+      : typeof value === typeof current && (typeof value !== 'number' || Number.isFinite(value))
+    if (valid) target[key] = Array.isArray(current) ? value.slice() : value
+  }
+}
+
+function restoreSlides(saved) {
+  if (!Array.isArray(saved)) return
+  const valid = saved.every((slide) => slide && typeof slide === 'object'
+    && Number.isInteger(slide.n)
+    && Number.isFinite(slide.x)
+    && Number.isFinite(slide.z)
+    && Number.isFinite(slide.w)
+    && Number.isFinite(slide.h))
+  if (valid) slidesData.splice(0, slidesData.length, ...saved)
+}
+
+function normalizeSlidesToSixteenByNine(slides) {
+  for (const slide of slides) slide.h = Number((slide.w * 9 / 16).toFixed(6))
+}
+
+restoreSettings(params, storedSettings?.params)
+restoreSlides(storedSettings?.slides)
+normalizeSlidesToSixteenByNine(slidesData)
+
+if (storedSettings && storedSettings.slidesAspect16x9 !== true) {
+  storedSettings.slides = slidesData
+  storedSettings.slidesAspect16x9 = true
+  try {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(storedSettings))
+  } catch {
+    // Keep the normalized slides for this session if browser storage is unavailable.
+  }
+}
+
+const WORLD_GEOMETRY_DEFAULTS = {
+  seed: 7,
+  scale: 0.055,
+  octaves: 6,
+  lacunarity: 2.2,
+  gain: 0.55,
+  amplitude: 1.8,
+  warp: 2.0,
+  detail: 0.0,
+  detailScale: 1.9,
+  resolution: 1024,
+  demExaggeration: 1.6,
+}
+if (storedSettings?.worldGeometryReset !== true) {
+  Object.assign(params, WORLD_GEOMETRY_DEFAULTS)
+  if (storedSettings) {
+    storedSettings.params = storedSettings.params || {}
+    Object.assign(storedSettings.params, WORLD_GEOMETRY_DEFAULTS)
+    storedSettings.worldGeometryReset = true
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(storedSettings))
+    } catch {
+      // Keep the reset values for this session if browser storage is unavailable.
+    }
+  }
+}
+
+let settingsSaveQueued = false
+function saveSettings() {
+  if (settingsSaveQueued) return
+  settingsSaveQueued = true
+  queueMicrotask(() => {
+    settingsSaveQueued = false
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({
+        params,
+        slides: slidesData,
+        worldGeometryReset: true,
+        slidesAspect16x9: true,
+      }))
+    } catch {
+      // Keep the current session usable if browser storage is unavailable.
+    }
+  })
 }
 
 // ------------------------------------------------------------------ renderer / scene
@@ -191,8 +292,9 @@ const controls = new OrbitControls(camera, renderer.domElement)
 controls.target.set(0, -0.3, 0)
 controls.enableDamping = true
 controls.dampingFactor = 0.06
-controls.maxPolarAngle = Math.PI * 0.49
-controls.minDistance = 6
+const DEFAULT_MAX_POLAR_ANGLE = Math.PI * 0.49
+controls.maxPolarAngle = DEFAULT_MAX_POLAR_ANGLE
+controls.minDistance = 1.0
 controls.maxDistance = 60
 controls.update()
 
@@ -243,6 +345,7 @@ function applyShadowMode() {
 
 const terrain = new Terrain(params)
 scene.add(terrain.mesh)
+const openingTitle = createOpeningTitle(scene, terrain)
 
 const cone = createCone()
 scene.add(cone.group)
@@ -281,18 +384,65 @@ let fps = 60
 let scanStart = -1
 
 const poiFeet = (h) => terrain.heightToFeet(h)
+const NO_VISIBLE_POIS = []
 let pois = findPois(terrain.sample, params.seed, poiFeet)
-let hud3 = createHud3D(params.seed, pois, { ink: params.hudInk, accent: params.hudAccent })
+let hud3 = createHud3D(params.seed, NO_VISIBLE_POIS, { ink: params.hudInk, accent: params.hudAccent })
 hud3.lines.visible = params.surveyLines
 scene.add(hud3.group)
 
 function flyTo(pos, target) {
-  tween.p0.copy(camera.position)
-  tween.t0.copy(controls.target)
+  slideIdle.departureActive = slideIdle.active && slideIdle.fade > 0 && slideIdle.amount > 0
+  if (slideIdle.departureActive) {
+    tween.p0.copy(slideIdle.basePosition)
+    tween.t0.copy(slideIdle.baseTarget)
+    getIdleOffset(
+      slideIdle.departureOffset,
+      slideIdle.basePosition,
+      slideIdle.baseTarget,
+      slideIdle.elapsed,
+      slideIdle.fade,
+      slideIdle.amount,
+    )
+    slideIdle.departureAmount = slideIdle.amount
+    slideIdle.departureElapsed = 0
+    slideIdle.departureDuration = Math.min(1.5, Math.max(params.flyDuration, 0.001))
+  } else {
+    tween.p0.copy(camera.position)
+    tween.t0.copy(controls.target)
+  }
+  slideIdle.active = false
+  slideFlightTarget = false
+  for (const panel of panels.getPanels()) {
+    if (panel.mesh.position.distanceToSquared(target) < 1e-6) {
+      slideFlightTarget = true
+      break
+    }
+  }
+  controls.maxPolarAngle = DEFAULT_MAX_POLAR_ANGLE
+  if (slideFlightTarget) {
+    const ox = pos.x - target.x
+    const oy = pos.y - target.y
+    const oz = pos.z - target.z
+    const distance = Math.hypot(ox, oy, oz)
+    const upDot = (ox * camera.up.x + oy * camera.up.y + oz * camera.up.z) / distance
+    const arrivalPolar = Math.acos(THREE.MathUtils.clamp(upDot, -1, 1))
+    controls.maxPolarAngle = Math.max(DEFAULT_MAX_POLAR_ANGLE, arrivalPolar + 0.01)
+  }
   tween.p1.copy(pos)
   tween.t1.copy(target)
   tween.t = 0
   tween.active = true
+  slideIdle.followActive = false
+}
+
+function syncOrbitControlsAfterFlight() {
+  const damping = controls.enableDamping
+  controls.enableDamping = false
+  controls.update()
+  controls.enableDamping = damping
+  camera.position.copy(tween.p1)
+  controls.target.copy(tween.t1)
+  camera.lookAt(controls.target)
 }
 
 // pose to restore when a selection is closed: wherever the camera was pre-click
@@ -309,6 +459,10 @@ const panels = createSlidePanels({
   flyTo,
   initialBrightness: params.slideTextBrightness,
   initialSharpness: params.slideTextSharpness,
+  onSlidesChange: (_slides, index) => {
+    saveSettings()
+    followEditedSlide(index)
+  },
 })
 
 // ------------------------------------------------------------------ tour mode
@@ -335,8 +489,71 @@ const _tt1 = new THREE.Vector3()
 const _tm = new THREE.Matrix4()
 const _tq = new THREE.Quaternion()
 const _tqr = new THREE.Quaternion()
+const _cameraOffset = new THREE.Vector3()
+const _cameraSpherical = new THREE.Spherical()
+const _hudFrameData = {
+  conePoint: null,
+  pois: NO_VISIBLE_POIS,
+  az: 0,
+  el: 0,
+  focus: 0,
+  fps: 0,
+  clock: '00:00',
+  coneAlt: 0,
+  spin: 0,
+}
+let _lastHudClockSecond = -1
 const Z_AXIS = new THREE.Vector3(0, 0, 1)
 const UP = new THREE.Vector3(0, 1, 0)
+const slideIdle = {
+  active: false,
+  elapsed: 0,
+  fade: 0,
+  basePosition: new THREE.Vector3(),
+  baseTarget: new THREE.Vector3(),
+  followPosition: new THREE.Vector3(),
+  followTarget: new THREE.Vector3(),
+  followUp: new THREE.Vector3(0, 1, 0),
+  followFocusDistance: 0,
+  followActive: false,
+  amount: 0,
+  focusDistance: 0,
+  departureActive: false,
+  departureElapsed: 0,
+  departureDuration: 1.5,
+  departureOffset: new THREE.Vector3(),
+}
+const _slideFollowPose = {
+  position: new THREE.Vector3(),
+  target: new THREE.Vector3(),
+  up: new THREE.Vector3(),
+}
+
+function followEditedSlide(index) {
+  if (index < 0 || index !== presenter.getCurrentIndex()) return
+  if (presenter.getMode() !== 'edit' || tween.active || tour.active) return
+  const pose = panels.getPose(index, _slideFollowPose)
+  if (!pose) return
+  slideIdle.followPosition.copy(pose.position)
+  slideIdle.followTarget.copy(pose.target)
+  slideIdle.followUp.copy(pose.up)
+  slideIdle.followFocusDistance = pose.position.distanceTo(pose.target)
+  slideIdle.followActive = true
+}
+
+let slideFlightTarget = false
+const _idleDirection = new THREE.Vector3()
+const _idleSide = new THREE.Vector3()
+const IDLE_PERIOD = 12
+
+function getIdleOffset(out, position, target, elapsed, fade, amount) {
+  const distance = _idleDirection.subVectors(target, position).length()
+  _idleDirection.normalize()
+  _idleSide.set(-_idleDirection.z, 0, _idleDirection.x).normalize()
+  const phase = (elapsed / IDLE_PERIOD) * Math.PI * 2
+  return out.copy(_idleSide).multiplyScalar(Math.sin(phase) * distance * 0.003 * amount * fade)
+    .addScaledVector(UP, Math.sin(phase + Math.PI * 0.5) * distance * 0.003 * amount * fade)
+}
 
 function boxBlur(arr, radius, passes = 1) {
   let a = arr
@@ -490,7 +707,7 @@ const hud2 = createHud2D({
     cone.kick(3)
   },
 })
-hud2.setPois(pois)
+hud2.setPois(NO_VISIBLE_POIS)
 hud2.setStatic(params)
 hud2.setVisible(params.hud)
 hud2.setOpacity(params.hudOpacity)
@@ -503,25 +720,29 @@ document.documentElement.style.setProperty('--hud-bg-alpha', params.uiBgOpacity)
 controls.addEventListener('start', () => {
   tween.active = false
   tour.active = false
+  slideIdle.active = false
+  slideIdle.departureActive = false
+  slideIdle.followActive = false
   camera.up.set(0, 1, 0)
 })
 
 // real-world mode strips the fiction: no cone/reticle, no dial platform
 function applySourceMode() {
   const real = params.source === 'real'
-  cone.group.visible = !real
-  hud3.platform.visible = !real
-  hud2.setReticleVisible(!real)
+  cone.group.visible = false
+  hud3.platform.position.y = real ? terrain.sample(0, 0) - FLOOR_Y : 0
+  hud3.platform.visible = true
+  hud2.setReticleVisible(false)
 }
 
 function regenerateHud() {
   scene.remove(hud3.group)
   hud3.dispose()
   pois = findPois(terrain.sample, params.seed, poiFeet)
-  hud3 = createHud3D(params.seed, pois, { ink: params.hudInk, accent: params.hudAccent })
+  hud3 = createHud3D(params.seed, NO_VISIBLE_POIS, { ink: params.hudInk, accent: params.hudAccent })
   hud3.lines.visible = params.surveyLines
   scene.add(hud3.group)
-  hud2.setPois(pois)
+  hud2.setPois(NO_VISIBLE_POIS)
   hud2.setStatic(params)
   selectedPoi = -1
   hud2.setSelected(-1, null)
@@ -625,6 +846,7 @@ function regenerateTerrain() {
     setTimeout(() => {
       terrain.rebuild(params)
       terrain.rebuildRoughness(params)
+      openingTitle.reposition()
       panels.reposition()
       regenerateLabels()
       regenerateHud()
@@ -856,6 +1078,7 @@ const fMotion = gui.addFolder('Motion')
 fMotion.add(params, 'coneSpin', 0, 3, 0.05).name('cone spin')
 fMotion.add(params, 'coneTilt', 0, 0.5, 0.01).name('cursor tilt')
 fMotion.add(params, 'coneDrift', 0, 2, 0.05).name('cursor drift')
+fMotion.add(params, 'idleMotion', 0, 1, 0.05).name('idle motion')
 fMotion.add(params, 'bob', 0, 0.3, 0.01).name('hover bob')
 fMotion.add(params, 'ringSpeed', 0, 6, 0.1).name('ring speed')
 fMotion.add(params, 'flyDuration', 0.4, 4, 0.1).name('fly duration')
@@ -890,6 +1113,7 @@ fPerf
     composer.setSize(window.innerWidth, window.innerHeight)
   })
 fPerf.add(params, 'shadowMode', ['dynamic', 'static', 'off']).name('shadows').onChange(applyShadowMode)
+fPerf.add(params, 'frameRateCap', { '30': 30, '60': 60, Unlimited: 0 }).name('frame rate cap')
 fPerf
   .add(params, 'shadowRes', [1024, 2048, 4096])
   .name('shadow resolution')
@@ -955,6 +1179,10 @@ const presenter = initPresenter({
   getHud3: () => hud3,
 })
 
+gui.onChange(({ object }) => {
+  if (object === params) saveSettings()
+})
+
 // ------------------------------------------------------------------ loop
 
 // console access for debugging/scripting
@@ -963,12 +1191,59 @@ window.__exp = { THREE, scene, camera, controls, params, terrain, loadRealTerrai
 // real world is the default source — fetch its tiles on startup
 if (params.source === 'real') loadRealTerrain()
 
-const clock = new THREE.Clock()
+const readout = document.createElement('div')
+readout.className = 'dev-readout'
+readout.textContent = 'FPS -- · frame -- ms'
+document.body.appendChild(readout)
+let readoutEnabled = false
+let readoutElapsed = 0
+let readoutFrames = 0
+let readoutFrameTime = 0
+let lastRafTimestamp = null
+let lastRenderTimestamp = null
+let frameAccumulator = 0
+let savedShadowMode = null
 
-function tick() {
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() !== 'k' || e.defaultPrevented) return
+  const tag = document.activeElement?.tagName
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return
+  if (presenter.getMode() === 'present') return
+  readoutEnabled = !readoutEnabled
+  readout.style.display = readoutEnabled ? 'block' : 'none'
+})
+
+function tick(timestamp) {
   requestAnimationFrame(tick)
-  const dt = Math.min(clock.getDelta(), 0.05)
-  const t = clock.elapsedTime
+  if (lastRafTimestamp === null) {
+    lastRafTimestamp = timestamp
+    lastRenderTimestamp = timestamp
+  }
+  const frameElapsed = timestamp - lastRafTimestamp
+  lastRafTimestamp = timestamp
+  const interval = params.frameRateCap > 0 ? 1000 / params.frameRateCap : 0
+  if (interval > 0) {
+    frameAccumulator += frameElapsed
+    if (frameAccumulator + 0.01 < interval) return
+    frameAccumulator %= interval
+  }
+  const dt = Math.max(0, (timestamp - lastRenderTimestamp) / 1000)
+  lastRenderTimestamp = timestamp
+  const t = timestamp / 1000
+  const presenting = panels.getMode() === 'present'
+  const staticShadowPresentation = presenter.getMode() === 'present'
+
+  if (staticShadowPresentation && savedShadowMode === null) {
+    savedShadowMode = params.shadowMode
+    sun.castShadow = savedShadowMode !== 'off'
+    renderer.shadowMap.autoUpdate = false
+    renderer.shadowMap.needsUpdate = true
+  } else if (!staticShadowPresentation && savedShadowMode !== null) {
+    sun.castShadow = savedShadowMode !== 'off'
+    renderer.shadowMap.autoUpdate = savedShadowMode === 'dynamic'
+    renderer.shadowMap.needsUpdate = savedShadowMode === 'static'
+    savedShadowMode = null
+  }
 
   // cinematic tour: arc-length uniform speed + trapezoid profile + damped gimbal
   if (tour.active) {
@@ -1009,18 +1284,97 @@ function tick() {
     camera.position.lerpVectors(tween.p0, tween.p1, e)
     controls.target.lerpVectors(tween.t0, tween.t1, e)
     camera.lookAt(controls.target)
-    if (tween.t >= 1) tween.active = false
+    if (slideIdle.departureActive) {
+      slideIdle.departureElapsed += dt
+      const fadeT = Math.min(1, slideIdle.departureElapsed / slideIdle.departureDuration)
+      const fade = 1 - fadeT * fadeT * (3 - 2 * fadeT)
+      camera.position.addScaledVector(slideIdle.departureOffset, fade)
+      if (fadeT >= 1) slideIdle.departureActive = false
+    }
+    if (tween.t >= 1) {
+      tween.active = false
+      slideIdle.departureActive = false
+      syncOrbitControlsAfterFlight()
+      if (slideFlightTarget) {
+        slideIdle.active = true
+        slideIdle.elapsed = 0
+        slideIdle.fade = 0
+        slideIdle.amount = params.idleMotion
+        slideIdle.basePosition.copy(camera.position)
+        slideIdle.baseTarget.copy(controls.target)
+        slideIdle.focusDistance = camera.position.distanceTo(controls.target)
+        slideIdle.followPosition.copy(slideIdle.basePosition)
+        slideIdle.followTarget.copy(slideIdle.baseTarget)
+        slideIdle.followUp.copy(camera.up)
+        slideIdle.followFocusDistance = slideIdle.focusDistance
+        slideIdle.followActive = false
+      }
+      slideFlightTarget = false
+    }
   } else {
     controls.update()
+  }
+
+  if (slideIdle.active && !tween.active && !tour.active) {
+    slideIdle.elapsed += dt
+    const fadeT = Math.min(1, slideIdle.elapsed / 1.5)
+    slideIdle.fade = fadeT * fadeT * (3 - 2 * fadeT)
+    slideIdle.amount += (params.idleMotion - slideIdle.amount) * (1 - Math.exp(-dt / 1.5))
+    if (Math.abs(slideIdle.amount - params.idleMotion) < 1e-4) slideIdle.amount = params.idleMotion
+    if (slideIdle.followActive) {
+      const followBlend = 1 - Math.exp(-dt * 20)
+      slideIdle.basePosition.lerp(slideIdle.followPosition, followBlend)
+      slideIdle.baseTarget.lerp(slideIdle.followTarget, followBlend)
+      camera.up.lerp(slideIdle.followUp, followBlend).normalize()
+      slideIdle.focusDistance += (slideIdle.followFocusDistance - slideIdle.focusDistance) * followBlend
+      if (slideIdle.basePosition.distanceToSquared(slideIdle.followPosition) < 1e-5
+        && slideIdle.baseTarget.distanceToSquared(slideIdle.followTarget) < 1e-5
+        && camera.up.distanceToSquared(slideIdle.followUp) < 1e-5) {
+        slideIdle.basePosition.copy(slideIdle.followPosition)
+        slideIdle.baseTarget.copy(slideIdle.followTarget)
+        camera.up.copy(slideIdle.followUp)
+        slideIdle.focusDistance = slideIdle.followFocusDistance
+        slideIdle.followActive = false
+      }
+    }
+    controls.target.copy(slideIdle.baseTarget)
+    camera.position.copy(slideIdle.basePosition)
+    camera.position.add(getIdleOffset(
+      _idleOffset,
+      slideIdle.basePosition,
+      slideIdle.baseTarget,
+      slideIdle.elapsed,
+      slideIdle.fade,
+      slideIdle.amount,
+    ))
+    camera.lookAt(controls.target)
+  }
+
+  if (slideIdle.followActive && !slideIdle.active && !tween.active && !tour.active) {
+    const followBlend = 1 - Math.exp(-dt * 20)
+    camera.position.lerp(slideIdle.followPosition, followBlend)
+    controls.target.lerp(slideIdle.followTarget, followBlend)
+    camera.up.lerp(slideIdle.followUp, followBlend).normalize()
+    camera.lookAt(controls.target)
+    if (camera.position.distanceToSquared(slideIdle.followPosition) < 1e-5
+      && controls.target.distanceToSquared(slideIdle.followTarget) < 1e-5
+      && camera.up.distanceToSquared(slideIdle.followUp) < 1e-5) {
+      camera.position.copy(slideIdle.followPosition)
+      controls.target.copy(slideIdle.followTarget)
+      camera.up.copy(slideIdle.followUp)
+      camera.lookAt(controls.target)
+      slideIdle.followActive = false
+    }
   }
 
   // refresh camera matrices NOW so DOM projections match this frame's render
   // (otherwise labels are projected with last frame's matrices and lag behind)
   camera.updateMatrixWorld()
+  panels.updateOcclusionFades(camera, presenter.getCurrentIndex(), dt)
 
   if (!params.paused) {
-    hud3.update(dt, t, params)
-    cone.update(dt, t, mouse, params)
+    if (hud3.group.visible && (hud3.platform.visible || hud3.hasPulses)) hud3.update(dt, t, params)
+    if (cone.group.visible) cone.update(dt, t, mouse, params)
   }
 
   // terrain scan ripple progress
@@ -1035,35 +1389,55 @@ function tick() {
   }
 
   if (params.autoFocus) {
-    const slideTarget = presenter.getCurrentTarget()
-    if (slideTarget) {
-      params.focusDistance = camera.position.distanceTo(slideTarget)
+    if (slideIdle.active && !tween.active && !tour.active) {
+      params.focusDistance = slideIdle.focusDistance
     } else {
-      params.focusDistance = camera.position.distanceTo(cone.getFocusPoint())
+      const slideIndex = presenter.getCurrentIndex()
+      const slideTarget = slideIndex >= 0 ? panels.getPanels()[slideIndex]?.mesh.position : null
+      if (slideTarget) {
+        params.focusDistance = camera.position.distanceTo(slideTarget)
+      } else {
+        params.focusDistance = camera.position.distanceTo(cone.getFocusPoint())
+      }
     }
   }
   dof.cocMaterial.worldFocusDistance = params.focusDistance
 
-  if (params.hud) {
+  if (hud2.visible) {
     fps += (1 / Math.max(dt, 1e-4) - fps) * 0.05
-    const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target))
+    const sph = _cameraSpherical.setFromVector3(_cameraOffset.subVectors(camera.position, controls.target))
     const secs = Math.floor(t)
-    hud2.update(dt, camera, window.innerWidth, window.innerHeight, {
-      conePoint: cone.getFocusPoint(),
-      pois,
-      az: THREE.MathUtils.radToDeg(sph.theta),
-      el: 90 - THREE.MathUtils.radToDeg(sph.phi),
-      focus: params.focusDistance,
-      fps,
-      clock: `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`,
-      coneAlt: cone.group.position.y,
-      spin: params.coneSpin,
-    })
+    _hudFrameData.conePoint = cone.getFocusPoint()
+    _hudFrameData.az = THREE.MathUtils.radToDeg(sph.theta)
+    _hudFrameData.el = 90 - THREE.MathUtils.radToDeg(sph.phi)
+    _hudFrameData.focus = params.focusDistance
+    _hudFrameData.fps = fps
+    if (secs !== _lastHudClockSecond) {
+      _lastHudClockSecond = secs
+      _hudFrameData.clock = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`
+    }
+    _hudFrameData.coneAlt = cone.group.position.y
+    _hudFrameData.spin = params.coneSpin
+    hud2.update(dt, camera, window.innerWidth, window.innerHeight, _hudFrameData)
   }
 
   composer.render(dt)
+  if (readoutEnabled && !presenting) {
+    readout.style.display = 'block'
+    readoutFrames++
+    readoutElapsed += dt
+    readoutFrameTime += dt * 1000
+    if (readoutElapsed >= 1) {
+      readout.textContent = `FPS ${Math.round(readoutFrames / readoutElapsed)} · frame ${(readoutFrameTime / readoutFrames).toFixed(1)} ms`
+      readoutFrames = 0
+      readoutElapsed = 0
+      readoutFrameTime = 0
+    }
+  } else {
+    readout.style.display = 'none'
+  }
 }
-tick()
+requestAnimationFrame(tick)
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight

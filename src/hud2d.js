@@ -104,6 +104,9 @@ export function createHud2D({ onSelectPoi, onDeselect, onScan }) {
 
   return {
     root,
+    get visible() {
+      return root.style.display !== 'none'
+    },
     setPois,
     setStatic(p) {
       const real = p.source === 'real'
