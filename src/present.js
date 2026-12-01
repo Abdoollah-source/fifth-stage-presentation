@@ -12,6 +12,7 @@ export function initPresenter({
   getHud3,
   onStartIntro = () => {},
   onStartOutro = () => {},
+  onModeSwitch = () => {},
   onCancelCameraMotion = () => {},
 }) {
   let currentSlide = -1
@@ -57,6 +58,7 @@ export function initPresenter({
   function setPresentMode(enable) {
     if (isPresentMode === enable) return
     isPresentMode = enable
+    onModeSwitch()
     const overlay = document.querySelector('.overlay')
     const loading = document.getElementById('loading')
     const currentL = activeLabels()

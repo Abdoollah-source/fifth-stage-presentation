@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { TTFLoader } from 'three/addons/loaders/TTFLoader.js'
+import { Font } from 'three/addons/loaders/FontLoader.js'
+import { TextGeometry } from 'three/addons/geometries/TextGeometry.js'
 import cinzelSemiBoldUrl from './fonts/Cinzel-SemiBold.ttf'
 
 const INTRO_LINES = [
@@ -16,120 +19,165 @@ const OUTRO_LINES = [
   { text: 'https://kaolti.github.io/monolith-terrain/', gold: false },
 ]
 
-export function createOpeningTitle(scene, terrain) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 2048
-  canvas.height = 1024
-  const ctx = canvas.getContext('2d')
+export function createOpeningTitle(scene, terrain, { onGeometryChange = () => {} } = {}) {
+  const root = new THREE.Group()
+  let centerHeight = terrain.sample(0, 0)
+  root.position.y = centerHeight
+  scene.add(root)
+
+  const darkMaterial = new THREE.MeshStandardMaterial({
+    color: 0x1c1e22,
+    roughness: 0.46,
+    metalness: 0.18,
+  })
+
+  const goldMaterial = new THREE.MeshStandardMaterial({
+    color: 0xd4a22a,
+    roughness: 0.26,
+    metalness: 0.84,
+  })
+
+  let loadedFont = null
   let currentVariant = 'intro'
+  const variantGroups = {
+    intro: null,
+    outro: null,
+  }
 
-  function drawTitle() {
-    const lines = currentVariant === 'outro' ? OUTRO_LINES : INTRO_LINES
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
+  function drapeLineGeometry(geometry, lineZ) {
+    geometry.computeBoundingBox()
+    const box = geometry.boundingBox
+    const centerX = (box.min.x + box.max.x) * 0.5
+    const centerZ = (box.min.z + box.max.z) * 0.5
+    const minY = box.min.y
 
-    const baseFontSize = 124
-    const maxLineWidth = canvas.width * 0.90
-    const lineHeight = 176
-    const firstY = (canvas.height - lineHeight * (lines.length - 1)) / 2
+    const positions = geometry.attributes.position
+    for (let i = 0; i < positions.count; i++) {
+      const vx = positions.getX(i) - centerX
+      const vy = positions.getY(i) - minY
+      const vz = positions.getZ(i) - centerZ
+      const worldZ = lineZ + vz
+      const groundOffset = terrain.sample(vx, worldZ) - centerHeight - 0.015
+      positions.setXYZ(i, vx, vy + groundOffset, vz)
+    }
+    positions.needsUpdate = true
+    geometry.computeVertexNormals()
+    geometry.computeBoundingBox()
+    geometry.computeBoundingSphere()
+  }
+
+  function buildVariantGroup(variant) {
+    if (!loadedFont) return null
+    const lines = variant === 'outro' ? OUTRO_LINES : INTRO_LINES
+    const group = new THREE.Group()
+
+    const baseSize = 0.64
+    const maxLineWidth = 12.6
+    const lineStepZ = 1.22
+    const firstZ = -((lines.length - 1) * lineStepZ) * 0.5
 
     for (let i = 0; i < lines.length; i++) {
       const { text, gold } = lines[i]
-      const y = firstY + i * lineHeight
+      const lineZ = firstZ + i * lineStepZ
 
-      ctx.font = `600 ${baseFontSize}px "Cinzel", Georgia, "Times New Roman", serif`
-      const measured = ctx.measureText(text).width
-      const fontSize = measured > maxLineWidth
-        ? Math.max(42, Math.floor(baseFontSize * (maxLineWidth / measured)))
-        : baseFontSize
-      if (fontSize !== baseFontSize) {
-        ctx.font = `600 ${fontSize}px "Cinzel", Georgia, "Times New Roman", serif`
+      // Measure at baseSize first so long lines (e.g. URL) scale cleanly to fit
+      let size = baseSize
+      let geom = new TextGeometry(text, {
+        font: loadedFont,
+        size,
+        depth: 0.055,
+        curveSegments: 6,
+        bevelEnabled: true,
+        bevelThickness: 0.018,
+        bevelSize: 0.012,
+        bevelOffset: 0,
+        bevelSegments: 1,
+      })
+      geom.computeBoundingBox()
+      const width = geom.boundingBox.max.x - geom.boundingBox.min.x
+
+      if (width > maxLineWidth && width > 0) {
+        const scale = Math.max(0.32, maxLineWidth / width)
+        geom.dispose()
+        size = baseSize * scale
+        geom = new TextGeometry(text, {
+          font: loadedFont,
+          size,
+          depth: 0.055 * Math.max(0.65, scale),
+          curveSegments: 6,
+          bevelEnabled: true,
+          bevelThickness: 0.018 * Math.max(0.65, scale),
+          bevelSize: 0.012 * Math.max(0.65, scale),
+          bevelOffset: 0,
+          bevelSegments: 1,
+        })
       }
 
-      if (gold) {
-        const halfW = Math.min(maxLineWidth, ctx.measureText(text).width) * 0.5
-        const grad = ctx.createLinearGradient(
-          canvas.width / 2 - halfW,
-          y - fontSize * 0.4,
-          canvas.width / 2 + halfW,
-          y + fontSize * 0.4,
-        )
-        grad.addColorStop(0, '#d4a22a')
-        grad.addColorStop(0.5, '#e2b84b')
-        grad.addColorStop(1, '#a67408')
-        ctx.fillStyle = grad
-      } else {
-        ctx.fillStyle = '#17191b'
-      }
+      // Lay flat on the ground: +Y (letter height) -> -Z, +Z (extrusion) -> +Y (up)
+      geom.rotateX(-Math.PI / 2)
+      drapeLineGeometry(geom, lineZ)
 
-      ctx.fillText(text, canvas.width / 2, y)
+      const mesh = new THREE.Mesh(geom, gold ? goldMaterial : darkMaterial)
+      mesh.position.z = lineZ
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+      mesh.userData.baseGeometry = geom
+      mesh.userData.lineZ = lineZ
+      group.add(mesh)
+    }
+
+    group.visible = variant === currentVariant
+    return group
+  }
+
+  function disposeGroup(group) {
+    if (!group) return
+    root.remove(group)
+    for (const child of group.children) {
+      if (child.geometry) child.geometry.dispose()
     }
   }
 
-  drawTitle()
-
-  const texture = new THREE.CanvasTexture(canvas)
-  texture.colorSpace = THREE.SRGBColorSpace
-  texture.generateMipmaps = true
-  texture.minFilter = THREE.LinearMipmapLinearFilter
-  texture.magFilter = THREE.LinearFilter
-
-  if (typeof FontFace !== 'undefined' && document.fonts) {
-    const face = new FontFace('Cinzel', `url(${cinzelSemiBoldUrl})`, { weight: '600', style: 'normal' })
-    face.load().then((loaded) => {
-      document.fonts.add(loaded)
-      drawTitle()
-      texture.needsUpdate = true
-    }).catch(() => {})
+  function rebuildAll() {
+    if (!loadedFont) return
+    centerHeight = terrain.sample(0, 0)
+    root.position.y = centerHeight
+    disposeGroup(variantGroups.intro)
+    disposeGroup(variantGroups.outro)
+    variantGroups.intro = buildVariantGroup('intro')
+    variantGroups.outro = buildVariantGroup('outro')
+    if (variantGroups.intro) root.add(variantGroups.intro)
+    if (variantGroups.outro) root.add(variantGroups.outro)
+    onGeometryChange()
   }
 
-  const width = 14
-  const height = 7
-  const geometry = new THREE.PlaneGeometry(width, height, 128, 64)
-  geometry.rotateX(-Math.PI / 2)
-  const positions = geometry.attributes.position
-  let centerHeight = terrain.sample(0, 0)
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i)
-    const z = positions.getZ(i)
-    positions.setY(i, terrain.sample(x, z) - centerHeight + 0.045)
-  }
-  positions.needsUpdate = true
-  geometry.computeVertexNormals()
-
-  const material = new THREE.MeshBasicMaterial({
-    map: texture,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  })
-  const title = new THREE.Mesh(geometry, material)
-  title.position.y = centerHeight
-  title.renderOrder = 2
-  scene.add(title)
+  const ttfLoader = new TTFLoader()
+  ttfLoader.load(
+    cinzelSemiBoldUrl,
+    (json) => {
+      loadedFont = new Font(json)
+      rebuildAll()
+    },
+    undefined,
+    (err) => {
+      console.error('Failed to load 3D title font:', err)
+    },
+  )
 
   return {
     setVariant(variant) {
       const next = variant === 'outro' ? 'outro' : 'intro'
       if (next === currentVariant) return
       currentVariant = next
-      drawTitle()
-      texture.needsUpdate = true
+      if (variantGroups.intro) variantGroups.intro.visible = next === 'intro'
+      if (variantGroups.outro) variantGroups.outro.visible = next === 'outro'
+      onGeometryChange()
     },
     reposition() {
-      centerHeight = terrain.sample(0, 0)
-      title.position.y = centerHeight
-      for (let i = 0; i < positions.count; i++) {
-        const x = positions.getX(i)
-        const z = positions.getZ(i)
-        positions.setY(i, terrain.sample(x, z) - centerHeight + 0.045)
-      }
-      positions.needsUpdate = true
-      geometry.computeVertexNormals()
+      rebuildAll()
     },
     getFocusPoint(out) {
-      return out.set(0, centerHeight + 0.045, 0)
+      return out.set(0, centerHeight + 0.12, 0)
     },
   }
 }

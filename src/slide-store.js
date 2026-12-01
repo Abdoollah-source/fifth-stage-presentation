@@ -1,5 +1,25 @@
 export const SETTINGS_STORAGE_KEY = 'monolith-terrain-settings-v1'
 export const SLIDE_BACKGROUND_REVISION = 'gynecology-frosted-glass-v5'
+export const SLIDE_CONTENT_REVISION = 'gynecology-content-slides-1-20-v1'
+
+export function applyDefaultSlideContent(slides, defaults) {
+  for (const source of defaults) {
+    if (!source?.title && !source?.body) continue
+    const target = slides.find((slide) => slide.n === source.n)
+    if (!target) continue
+    target.title = source.title || ''
+    target.body = source.body || ''
+    if (Array.isArray(target.elements)) {
+      target.legacyContent = {
+        ...(target.legacyContent || {}),
+        title: target.title,
+        subtitle: '',
+        body: target.body,
+        bullets: [],
+      }
+    }
+  }
+}
 
 const PRESENTATION_BACKGROUND_STYLE = {
   bgType: 'linear',

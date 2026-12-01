@@ -134,23 +134,24 @@ export function createHud2D({ onSelectPoi, onDeselect, onScan }) {
     },
     update(dt, camera, w, h, data) {
       // anchored: reticle on the cone
-      if (reticleOn) {
+      if (reticleOn && reticle.style.display !== 'none') {
         project(camera, w, h, data.conePoint, pos)
         reticle.style.transform = `translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`
         reticle.style.opacity = pos.visible ? 1 : 0
       }
 
       // anchored: POI markers
-      data.pois.forEach((p, i) => {
+      for (let i = 0; i < data.pois.length; i++) {
+        const p = data.pois[i]
         const m = poiEls[i]
-        if (!m) return
+        if (!m || m.style.display === 'none') continue
         project(camera, w, h, p.top, pos)
         m.style.transform = `translate(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px)`
         m.style.opacity = pos.visible ? 1 : 0
-      })
+      }
 
       // anchored: selection panel follows its marker, just below the tag
-      if (selected >= 0 && data.pois[selected]) {
+      if (selected >= 0 && panel.style.display !== 'none' && data.pois[selected]) {
         project(camera, w, h, data.pois[selected].top, pos)
         const px = Math.min(Math.max(pos.x + 14, 10), w - 270)
         const py = Math.min(pos.y + 16, h - 190)

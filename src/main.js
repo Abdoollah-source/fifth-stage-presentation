@@ -9,7 +9,6 @@ import {
   DepthOfFieldEffect,
   VignetteEffect,
   NoiseEffect,
-  SMAAEffect,
   HueSaturationEffect,
   BrightnessContrastEffect,
   ToneMappingEffect,
@@ -24,13 +23,16 @@ import { createHud3D, findPois } from './hud3d.js'
 import { createHud2D } from './hud2d.js'
 import { loadDem } from './dem.js'
 import slidesData from './slides.json'
+const defaultSlideContent = slidesData.map(({ n, title, body }) => ({ n, title, body }))
 import {
   SETTINGS_STORAGE_KEY,
   loadStoredSettings,
   restoreSlidesInto,
+  applyDefaultSlideContent,
   normalizeSlidesToSixteenByNine,
   saveSlidesToStorage,
   SLIDE_BACKGROUND_REVISION,
+  SLIDE_CONTENT_REVISION,
   applyPresentationBackgroundStyle,
 } from './slide-store.js'
 import { createSlidePanels } from './slides.js'
@@ -153,7 +155,9 @@ const params = {
   // performance
   pixelRatio: Math.min(window.devicePixelRatio, 2),
   shadowMode: 'dynamic',
-  frameRateCap: 30,
+  frameRateCap: 'auto',
+  shadowUpdatesInFlight: 'normal',
+  slideFade: 'normal',
   shadowRes: 2048,
 
   // slide panels
@@ -172,6 +176,64 @@ const params = {
 
 let storedSettings = loadStoredSettings()
 
+const PERF_EVENT_NAMES = ['', 'flight start', 'flight end', 'arrival', 'idle motion start', 'texture upload', 'shader compile start', 'mode switch', 'long frame', 'shader compile complete']
+const PERF_FRAME_CAPACITY = 4096
+const PERF_EVENT_CAPACITY = 256
+const perfFrameTimes = new Float32Array(PERF_FRAME_CAPACITY)
+const perfFrameStamps = new Float64Array(PERF_FRAME_CAPACITY)
+const perfMetricScratch = new Float32Array(PERF_FRAME_CAPACITY)
+const perfEventTimes = new Float64Array(PERF_EVENT_CAPACITY)
+const perfEventTypes = new Uint8Array(PERF_EVENT_CAPACITY)
+const refreshSamples = new Float64Array(512)
+let perfFrameWrite = 0
+let perfFrameCount = 0
+let perfEventWrite = 0
+let perfEventCount = 0
+let refreshSampleCount = 0
+let refreshSampleElapsed = 0
+let lastRefreshSampleTimestamp = null
+let detectedRefreshHz = 60
+let refreshRateMeasured = false
+let refreshDivisor = 2
+let rafCallbackCount = 0
+let presentationLightTransitionActive = false
+let freezeShadowPassesThisFrame = false
+let shadowFreezeWasActive = false
+const performanceDisplay = { refreshRate: 'measuring…', chosenCap: '30 fps (initial)' }
+let performanceInfoControllers = null
+
+function recordPerfEvent(type, timestamp = performance.now()) {
+  perfEventTimes[perfEventWrite] = timestamp
+  perfEventTypes[perfEventWrite] = type
+  perfEventWrite = (perfEventWrite + 1) % PERF_EVENT_CAPACITY
+  perfEventCount = Math.min(PERF_EVENT_CAPACITY, perfEventCount + 1)
+}
+
+function updateFrameDivisor() {
+  const requested = params.frameRateCap
+  if (requested === 'auto') {
+    refreshDivisor = Math.max(1, Math.floor(detectedRefreshHz / 30))
+  } else if (Number(requested) > 0) {
+    refreshDivisor = Math.max(1, Math.ceil(detectedRefreshHz / Number(requested)))
+  } else {
+    refreshDivisor = 1
+  }
+  const cap = detectedRefreshHz / refreshDivisor
+  performanceDisplay.refreshRate = refreshRateMeasured ? `${detectedRefreshHz} Hz` : 'measuring…'
+  performanceDisplay.chosenCap = `${cap.toFixed(1)} fps (every ${refreshDivisor} refresh${refreshDivisor === 1 ? '' : 'es'})`
+  if (performanceInfoControllers) {
+    performanceInfoControllers.refresh.updateDisplay()
+    performanceInfoControllers.cap.updateDisplay()
+  }
+}
+
+function recordDeliveredFrame(timestamp, frameTimeMs) {
+  perfFrameTimes[perfFrameWrite] = frameTimeMs
+  perfFrameStamps[perfFrameWrite] = timestamp
+  perfFrameWrite = (perfFrameWrite + 1) % PERF_FRAME_CAPACITY
+  perfFrameCount = Math.min(PERF_FRAME_CAPACITY, perfFrameCount + 1)
+}
+
 function restoreSettings(target, saved) {
   if (!saved || typeof saved !== 'object') return
   for (const key of Object.keys(target)) {
@@ -188,6 +250,12 @@ function restoreSettings(target, saved) {
 restoreSettings(params, storedSettings?.params)
 restoreSlidesInto(slidesData, storedSettings?.slides)
 normalizeSlidesToSixteenByNine(slidesData)
+
+if (storedSettings?.slideContentRevision !== SLIDE_CONTENT_REVISION) {
+  applyDefaultSlideContent(slidesData, defaultSlideContent)
+  const savedContent = saveSlidesToStorage(slidesData, { slideContentRevision: SLIDE_CONTENT_REVISION })
+  if (savedContent.ok) storedSettings = loadStoredSettings()
+}
 
 if (storedSettings && storedSettings.slidesAspect16x9 !== true) {
   storedSettings.slides = slidesData
@@ -247,13 +315,55 @@ function saveSettings() {
   })
 }
 
+let pendingSlideSync = false
+let slideSyncScheduled = false
+let panelTextureFlushScheduled = false
+
+function applyPendingSlideSyncWhenIdle() {
+  if (tween.active || tour.active || introCamera.active) {
+    pendingSlideSync = true
+    return
+  }
+  pendingSlideSync = false
+  panels.syncSlides()
+  panels.prepareTextures()
+}
+
+function schedulePendingSlideSync() {
+  if (slideSyncScheduled) return
+  slideSyncScheduled = true
+  const run = () => {
+    slideSyncScheduled = false
+    if (tween.active || tour.active || introCamera.active) {
+      pendingSlideSync = true
+      return
+    }
+    applyPendingSlideSyncWhenIdle()
+  }
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1000 })
+  else setTimeout(run, 100)
+}
+
+function schedulePanelTextureFlush() {
+  if (panelTextureFlushScheduled) return
+  panelTextureFlushScheduled = true
+  const run = () => {
+    panelTextureFlushScheduled = false
+    if (tween.active || tour.active || introCamera.active) return
+    panels.flushPendingTextureRefreshes()
+  }
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1000 })
+  else setTimeout(run, 100)
+}
+
 window.addEventListener('storage', (e) => {
   if (e.key !== SETTINGS_STORAGE_KEY || !e.newValue) return
   try {
     const next = JSON.parse(e.newValue)
     if (next && Array.isArray(next.slides) && restoreSlidesInto(slidesData, next.slides)) {
       normalizeSlidesToSixteenByNine(slidesData)
-      panels.syncSlides()
+      pendingSlideSync = true
+      schedulePendingSlideSync()
     }
   } catch {
     // Ignore malformed cross-tab storage payloads.
@@ -326,13 +436,27 @@ scene.add(sun)
 const hemi = new THREE.HemisphereLight(0xdadada, 0x5c5c5c, params.hemiIntensity)
 scene.add(hemi)
 
-function placeSun() {
-  const az = THREE.MathUtils.degToRad(params.sunAzimuth)
-  const el = THREE.MathUtils.degToRad(params.sunElevation)
+const _sunDayColor = new THREE.Color(0xffffff)
+const _sunSunsetColor = new THREE.Color(0xffbe7b)
+const _sunCurrentColor = new THREE.Color(0xffffff)
+const presentationSun = {
+  wasPresenting: false,
+  progress: 0,
+}
+
+function applySunAngles(azimuthDeg, elevationDeg, warmth = 0) {
+  const az = THREE.MathUtils.degToRad(azimuthDeg)
+  const el = THREE.MathUtils.degToRad(elevationDeg)
   const r = 34
   sun.position.set(Math.cos(az) * Math.cos(el) * r, Math.sin(el) * r, Math.sin(az) * Math.cos(el) * r)
+  _sunCurrentColor.copy(_sunDayColor).lerp(_sunSunsetColor, warmth)
+  sun.color.copy(_sunCurrentColor)
   sun.intensity = params.sunIntensity
   hemi.intensity = params.hemiIntensity
+}
+
+function placeSun() {
+  applySunAngles(params.sunAzimuth, params.sunElevation, 0)
   if (params.shadowMode === 'static') renderer.shadowMap.needsUpdate = true
 }
 placeSun()
@@ -347,7 +471,11 @@ function applyShadowMode() {
 
 const terrain = new Terrain(params)
 scene.add(terrain.mesh)
-const openingTitle = createOpeningTitle(scene, terrain)
+const openingTitle = createOpeningTitle(scene, terrain, {
+  onGeometryChange: () => {
+    if (params.shadowMode !== 'off') renderer.shadowMap.needsUpdate = true
+  },
+})
 
 const cone = createCone()
 scene.add(cone.group)
@@ -419,6 +547,7 @@ hud3.lines.visible = params.surveyLines
 scene.add(hud3.group)
 
 function flyTo(pos, target) {
+  recordPerfEvent(1)
   introCamera.cancel()
   slideIdle.departureActive = slideIdle.active && slideIdle.fade > 0 && slideIdle.amount > 0
   if (slideIdle.departureActive) {
@@ -492,6 +621,8 @@ const panels = createSlidePanels({
     saveSettings()
     followEditedSlide(index)
   },
+  onTextureUpload: () => recordPerfEvent(5),
+  isCameraMoving: () => tween.active || tour.active || introCamera.active,
 })
 
 // ------------------------------------------------------------------ tour mode
@@ -813,11 +944,9 @@ const hueSat = new HueSaturationEffect({ saturation: params.saturation })
 const grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false })
 grain.blendMode.opacity.value = params.grain
 const vignette = new VignetteEffect({ darkness: params.vignette, offset: 0.28 })
-const smaa = new SMAAEffect()
-
 const dofPass = new EffectPass(camera, dof)
 composer.addPass(dofPass)
-composer.addPass(new EffectPass(camera, exposureFx, toneMap, hueSat, contrastFx, grain, vignette, smaa))
+composer.addPass(new EffectPass(camera, exposureFx, toneMap, hueSat, contrastFx, grain, vignette))
 // skip the whole DOF pass when bokeh is zero — it's pure cost with no visual effect
 dofPass.enabled = params.bokehScale > 0
 
@@ -1136,6 +1265,7 @@ fTour.add(
 ).name('■ stop')
 
 const fPerf = gui.addFolder('Performance')
+updateFrameDivisor()
 fPerf
   .add(params, 'pixelRatio', 0.5, 2, 0.05)
   .name('render scale')
@@ -1144,7 +1274,18 @@ fPerf
     composer.setSize(window.innerWidth, window.innerHeight)
   })
 fPerf.add(params, 'shadowMode', ['dynamic', 'static', 'off']).name('shadows').onChange(applyShadowMode)
-fPerf.add(params, 'frameRateCap', { '30': 30, '60': 60, Unlimited: 0 }).name('frame rate cap')
+fPerf.add(params, 'shadowUpdatesInFlight', ['normal', 'frozen']).name('shadow updates in flight')
+fPerf.add(params, 'slideFade', ['normal', 'off']).name('slide fade')
+fPerf.add(params, 'frameRateCap', { Auto: 'auto', '30': 30, '36': 36, '48': 48, '60': 60, Unlimited: 0 })
+  .name('frame rate cap')
+  .onChange(updateFrameDivisor)
+performanceInfoControllers = {
+  refresh: fPerf.add(performanceDisplay, 'refreshRate').name('detected refresh'),
+  cap: fPerf.add(performanceDisplay, 'chosenCap').name('effective cap'),
+}
+performanceInfoControllers.refresh.disable()
+performanceInfoControllers.cap.disable()
+fPerf.add({ copyPerformanceLog }, 'copyPerformanceLog').name('copy performance log')
 fPerf
   .add(params, 'shadowRes', [1024, 2048, 4096])
   .name('shadow resolution')
@@ -1219,6 +1360,10 @@ const presenter = initPresenter({
     openingTitle.setVariant('outro')
     introCamera.startOutro()
   },
+  onModeSwitch: () => {
+    recordPerfEvent(7)
+    resetPerformanceBreakdown()
+  },
   onCancelCameraMotion: () => {
     openingTitle.setVariant('intro')
     introCamera.cancel()
@@ -1245,42 +1390,192 @@ if (!presentationLaunch && params.source === 'real') loadRealTerrain()
 
 const readout = document.createElement('div')
 readout.className = 'dev-readout'
-readout.textContent = 'FPS -- · frame -- ms'
+readout.textContent = 'FPS -- · avg -- ms · p95 -- ms · worst -- ms · >1.5× -- · CPU/frame fade -- ms, shadow -- ms · shadow maps --/s · GPU time not measured'
 document.body.appendChild(readout)
 let readoutEnabled = false
-let readoutElapsed = 0
-let readoutFrames = 0
-let readoutFrameTime = 0
-let lastRafTimestamp = null
+let readoutUpdateElapsed = 0
+let hudUpdateElapsed = 0
 let lastRenderTimestamp = null
-let frameAccumulator = 0
 let savedShadowMode = null
+let readoutVisible = false
+let perfFadeCpuMs = 0
+let perfShadowCpuMs = 0
+let perfShadowMapRenderCount = 0
+let perfBreakdownFrameCount = 0
+let perfBreakdownElapsed = 0
+
+function resetPerformanceBreakdown() {
+  perfFadeCpuMs = 0
+  perfShadowCpuMs = 0
+  perfShadowMapRenderCount = 0
+  perfBreakdownFrameCount = 0
+  perfBreakdownElapsed = 0
+}
+
+const originalShadowMapRender = renderer.shadowMap.render
+renderer.shadowMap.render = function (lights, shadowScene, shadowCamera) {
+  if (freezeShadowPassesThisFrame) return
+
+  let mapRenderCount = 0
+  if (readoutEnabled && this.enabled && (this.autoUpdate || this.needsUpdate)) {
+    for (let i = 0; i < lights.length; i++) {
+      const shadow = lights[i].shadow
+      if (shadow && (shadow.autoUpdate || shadow.needsUpdate)) mapRenderCount++
+    }
+  }
+  const startedAt = mapRenderCount > 0 ? performance.now() : 0
+  originalShadowMapRender.call(this, lights, shadowScene, shadowCamera)
+  if (mapRenderCount > 0) {
+    perfShadowCpuMs += performance.now() - startedAt
+    perfShadowMapRenderCount += mapRenderCount
+  }
+}
+
+function updateShadowFreezeForFrame() {
+  const shouldFreeze = params.shadowUpdatesInFlight === 'frozen'
+    && (tween.active || tour.active || introCamera.active || presentationLightTransitionActive)
+  freezeShadowPassesThisFrame = shouldFreeze
+  if (shouldFreeze) {
+    shadowFreezeWasActive = true
+  } else if (shadowFreezeWasActive) {
+    renderer.shadowMap.needsUpdate = true
+    sun.shadow.needsUpdate = true
+    shadowFreezeWasActive = false
+  }
+}
+
+function collectRefreshSample(timestamp) {
+  if (lastRefreshSampleTimestamp === null) {
+    lastRefreshSampleTimestamp = timestamp
+    return
+  }
+  const interval = timestamp - lastRefreshSampleTimestamp
+  lastRefreshSampleTimestamp = timestamp
+  if (interval <= 0 || interval > 100) return
+  refreshSampleElapsed += interval
+  if (refreshSampleCount < refreshSamples.length) refreshSamples[refreshSampleCount++] = interval
+  if (refreshSampleElapsed < 1000 || refreshSampleCount < 8 || refreshRateMeasured) return
+
+  for (let i = 1; i < refreshSampleCount; i++) {
+    const value = refreshSamples[i]
+    let j = i - 1
+    while (j >= 0 && refreshSamples[j] > value) {
+      refreshSamples[j + 1] = refreshSamples[j]
+      j--
+    }
+    refreshSamples[j + 1] = value
+  }
+  const medianInterval = refreshSamples[Math.floor(refreshSampleCount / 2)]
+  detectedRefreshHz = Math.max(1, Math.round(1000 / medianInterval))
+  refreshRateMeasured = true
+  updateFrameDivisor()
+}
+
+function updatePerformanceReadout(timestamp) {
+  const cutoff = timestamp - 5000
+  const oldest = (perfFrameWrite - perfFrameCount + PERF_FRAME_CAPACITY) % PERF_FRAME_CAPACITY
+  let count = 0
+  let total = 0
+  let worst = 0
+  let overTarget = 0
+  const targetMs = 1500 / Math.max(1, detectedRefreshHz / refreshDivisor)
+  for (let i = 0; i < perfFrameCount; i++) {
+    const index = (oldest + i) % PERF_FRAME_CAPACITY
+    const stamp = perfFrameStamps[index]
+    if (stamp < cutoff) continue
+    const value = perfFrameTimes[index]
+    perfMetricScratch[count++] = value
+    total += value
+    if (value > worst) worst = value
+    if (value > targetMs) overTarget++
+  }
+  if (count === 0) return
+  for (let i = 1; i < count; i++) {
+    const value = perfMetricScratch[i]
+    let j = i - 1
+    while (j >= 0 && perfMetricScratch[j] > value) {
+      perfMetricScratch[j + 1] = perfMetricScratch[j]
+      j--
+    }
+    perfMetricScratch[j + 1] = value
+  }
+  const first = perfFrameStamps[oldest]
+  const elapsed = Math.max(1, Math.min(5000, timestamp - Math.max(first, cutoff)))
+  const fps = count * 1000 / elapsed
+  const p95 = perfMetricScratch[Math.max(0, Math.ceil(count * 0.95) - 1)]
+  const breakdownFrames = Math.max(1, perfBreakdownFrameCount)
+  const breakdownSeconds = Math.max(0.001, perfBreakdownElapsed)
+  const fadeCpu = perfFadeCpuMs / breakdownFrames
+  const shadowCpu = perfShadowCpuMs / breakdownFrames
+  const shadowRate = perfShadowMapRenderCount / breakdownSeconds
+  readout.textContent = `FPS ${fps.toFixed(1)} · avg ${(total / count).toFixed(1)} ms · p95 ${p95.toFixed(1)} ms · worst ${worst.toFixed(1)} ms · >1.5× ${overTarget} · CPU/frame fade ${fadeCpu.toFixed(2)} ms, shadow ${shadowCpu.toFixed(2)} ms · shadow maps ${shadowRate.toFixed(1)}/s · GPU time not measured`
+  resetPerformanceBreakdown()
+}
+
+async function copyPerformanceLog() {
+  const now = performance.now()
+  const cutoff = now - 10000
+  const frames = []
+  const events = []
+  const firstFrame = (perfFrameWrite - perfFrameCount + PERF_FRAME_CAPACITY) % PERF_FRAME_CAPACITY
+  for (let i = 0; i < perfFrameCount; i++) {
+    const index = (firstFrame + i) % PERF_FRAME_CAPACITY
+    if (perfFrameStamps[index] >= cutoff) {
+      frames.push({ timeMs: Number(perfFrameStamps[index].toFixed(2)), frameTimeMs: Number(perfFrameTimes[index].toFixed(2)) })
+    }
+  }
+  const firstEvent = (perfEventWrite - perfEventCount + PERF_EVENT_CAPACITY) % PERF_EVENT_CAPACITY
+  for (let i = 0; i < perfEventCount; i++) {
+    const index = (firstEvent + i) % PERF_EVENT_CAPACITY
+    if (perfEventTimes[index] >= cutoff) {
+      events.push({ timeMs: Number(perfEventTimes[index].toFixed(2)), event: PERF_EVENT_NAMES[perfEventTypes[index]] })
+    }
+  }
+  const json = JSON.stringify({ windowMs: 10000, detectedRefreshHz, chosenCap: detectedRefreshHz / refreshDivisor, frames, events })
+  try {
+    await navigator.clipboard.writeText(json)
+  } catch {
+    const textarea = document.createElement('textarea')
+    textarea.value = json
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    textarea.remove()
+  }
+}
 
 window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.shiftKey && e.code === 'KeyL') {
+    e.preventDefault()
+    copyPerformanceLog()
+    return
+  }
   if (e.key.toLowerCase() !== 'k' || e.defaultPrevented) return
   const tag = document.activeElement?.tagName
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return
-  if (presenter.getMode() === 'present') return
   readoutEnabled = !readoutEnabled
-  readout.style.display = readoutEnabled ? 'block' : 'none'
+  resetPerformanceBreakdown()
+  const shouldShow = readoutEnabled && presenter.getMode() !== 'present'
+  if (readoutVisible !== shouldShow) {
+    readoutVisible = shouldShow
+    readout.style.display = shouldShow ? 'block' : 'none'
+  }
 })
 
 function tick(timestamp) {
   requestAnimationFrame(tick)
-  if (lastRafTimestamp === null) {
-    lastRafTimestamp = timestamp
-    lastRenderTimestamp = timestamp
-  }
-  const frameElapsed = timestamp - lastRafTimestamp
-  lastRafTimestamp = timestamp
-  const interval = params.frameRateCap > 0 ? 1000 / params.frameRateCap : 0
-  if (interval > 0) {
-    frameAccumulator += frameElapsed
-    if (frameAccumulator + 0.01 < interval) return
-    frameAccumulator %= interval
-  }
-  const dt = Math.max(0, (timestamp - lastRenderTimestamp) / 1000)
+  collectRefreshSample(timestamp)
+  rafCallbackCount++
+  if (refreshDivisor > 1 && rafCallbackCount % refreshDivisor !== 0) return
+  const dt = lastRenderTimestamp === null ? 0 : Math.max(0, (timestamp - lastRenderTimestamp) / 1000)
   lastRenderTimestamp = timestamp
+  const frameTimeMs = dt * 1000
+  if (frameTimeMs > 0) {
+    recordDeliveredFrame(timestamp, frameTimeMs)
+    if (frameTimeMs > 50) recordPerfEvent(8, timestamp)
+  }
   const t = timestamp / 1000
   const presenting = panels.getMode() === 'present'
   const staticShadowPresentation = presenter.getMode() === 'present'
@@ -1295,6 +1590,36 @@ function tick(timestamp) {
     renderer.shadowMap.autoUpdate = savedShadowMode === 'dynamic'
     renderer.shadowMap.needsUpdate = savedShadowMode === 'static'
     savedShadowMode = null
+  }
+
+  if (staticShadowPresentation) {
+    const totalSteps = Math.max(1, panels.count + 1)
+    const stepIndex = presenter.isOutro() ? totalSteps : Math.max(0, presenter.getCurrentIndex() + 1)
+    const targetProgress = Math.min(1, Math.max(0, stepIndex / totalSteps))
+    if (!presentationSun.wasPresenting) {
+      presentationSun.progress = targetProgress
+      presentationSun.wasPresenting = true
+    } else {
+      const sunBlend = 1 - Math.exp(-3.5 * Math.max(0, dt))
+      presentationSun.progress += (targetProgress - presentationSun.progress) * sunBlend
+      if (Math.abs(targetProgress - presentationSun.progress) < 0.0005) {
+        presentationSun.progress = targetProgress
+      } else if (sun.castShadow) {
+        renderer.shadowMap.needsUpdate = true
+      }
+    }
+    const p = presentationSun.progress
+    const az = THREE.MathUtils.lerp(28, 196, p)
+    const el = THREE.MathUtils.lerp(14, 8, p) + Math.sin(p * Math.PI) * 35
+    const warmth = Math.min(1, Math.pow(1 - p, 3) * 0.28 + Math.pow(p, 1.8) * 0.75)
+    applySunAngles(az, el, warmth)
+      presentationLightTransitionActive = Math.abs(targetProgress - presentationSun.progress) >= 0.0005
+  } else {
+    presentationLightTransitionActive = false
+    if (presentationSun.wasPresenting) {
+      presentationSun.wasPresenting = false
+      placeSun()
+    }
   }
 
   // cinematic tour: arc-length uniform speed + trapezoid profile + damped gimbal
@@ -1349,7 +1674,10 @@ function tick(timestamp) {
       tween.active = false
       slideIdle.departureActive = false
       syncOrbitControlsAfterFlight()
+      recordPerfEvent(2)
       if (slideFlightTarget) {
+        recordPerfEvent(3)
+        recordPerfEvent(4)
         slideIdle.active = true
         slideIdle.elapsed = 0
         slideIdle.fade = 0
@@ -1425,7 +1753,15 @@ function tick(timestamp) {
   // (otherwise labels are projected with last frame's matrices and lag behind)
   camera.updateMatrixWorld()
   const activeSlideIndex = presenter.isOutro() ? -1 : presenter.getCurrentIndex()
-  panels.updateOcclusionFades(camera, activeSlideIndex, dt)
+  if (readoutEnabled) {
+    const fadeStartedAt = performance.now()
+    panels.updateOcclusionFades(camera, activeSlideIndex, dt, params.slideFade !== 'off')
+    perfFadeCpuMs += performance.now() - fadeStartedAt
+    perfBreakdownFrameCount++
+    perfBreakdownElapsed += dt
+  } else {
+    panels.updateOcclusionFades(camera, activeSlideIndex, dt, params.slideFade !== 'off')
+  }
 
   if (!params.paused) {
     if (hud3.group.visible && (hud3.platform.visible || hud3.hasPulses)) hud3.update(dt, t, params)
@@ -1477,26 +1813,71 @@ function tick(timestamp) {
     }
     _hudFrameData.coneAlt = cone.group.position.y
     _hudFrameData.spin = params.coneSpin
-    hud2.update(dt, camera, window.innerWidth, window.innerHeight, _hudFrameData)
-  }
-
-  composer.render(dt)
-  if (readoutEnabled && !presenting) {
-    readout.style.display = 'block'
-    readoutFrames++
-    readoutElapsed += dt
-    readoutFrameTime += dt * 1000
-    if (readoutElapsed >= 1) {
-      readout.textContent = `FPS ${Math.round(readoutFrames / readoutElapsed)} · frame ${(readoutFrameTime / readoutFrames).toFixed(1)} ms`
-      readoutFrames = 0
-      readoutElapsed = 0
-      readoutFrameTime = 0
+    hudUpdateElapsed += dt
+    if (hudUpdateElapsed >= 0.1) {
+      hudUpdateElapsed %= 0.1
+      hud2.update(dt, camera, window.innerWidth, window.innerHeight, _hudFrameData)
     }
   } else {
-    readout.style.display = 'none'
+    hudUpdateElapsed = 0
+  }
+
+  updateShadowFreezeForFrame()
+  composer.render(dt)
+  if (pendingSlideSync && !tween.active && !tour.active && !introCamera.active) schedulePendingSlideSync()
+  if (panels.hasPendingTextureRefresh && !tween.active && !tour.active && !introCamera.active) {
+    schedulePanelTextureFlush()
+  }
+  const shouldShowReadout = readoutEnabled && !presenting
+  if (readoutVisible !== shouldShowReadout) {
+    readoutVisible = shouldShowReadout
+    readout.style.display = shouldShowReadout ? 'block' : 'none'
+  }
+  if (shouldShowReadout) {
+    readoutUpdateElapsed += dt
+    if (readoutUpdateElapsed >= 0.25) {
+      readoutUpdateElapsed %= 0.25
+      updatePerformanceReadout(timestamp)
+    }
   }
 }
-requestAnimationFrame(tick)
+
+async function warmRendererBeforeAnimation() {
+  panels.prepareTextures()
+  recordPerfEvent(6)
+  const initialPanelMode = panels.getMode()
+  const originalVisibility = []
+  scene.traverse((object) => {
+    originalVisibility.push([object, object.visible])
+    object.visible = true
+  })
+  try {
+    panels.setMode('edit')
+    await renderer.compileAsync(scene, camera)
+    panels.setMode('present')
+    await renderer.compileAsync(scene, camera)
+  } finally {
+    panels.setMode(initialPanelMode)
+    for (let i = 0; i < originalVisibility.length; i++) {
+      originalVisibility[i][0].visible = originalVisibility[i][1]
+    }
+  }
+
+  const renderToScreen = composer.renderToScreen
+  try {
+    composer.renderToScreen = false
+    composer.render(0)
+  } finally {
+    composer.renderToScreen = renderToScreen
+  }
+  recordPerfEvent(9)
+  requestAnimationFrame(tick)
+}
+
+warmRendererBeforeAnimation().catch((error) => {
+  console.error('Renderer warm-up failed:', error)
+  requestAnimationFrame(tick)
+})
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight

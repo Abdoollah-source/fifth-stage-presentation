@@ -3,9 +3,11 @@ import defaultSlidesData from './slides.json'
 import {
   SETTINGS_STORAGE_KEY,
   SLIDE_BACKGROUND_REVISION,
+  SLIDE_CONTENT_REVISION,
   loadStoredSettings,
   isValidSlide,
   restoreSlidesInto,
+  applyDefaultSlideContent,
   normalizeSlidesToSixteenByNine,
   renumberSlides,
   saveSlidesToStorage,
@@ -116,6 +118,10 @@ export function initSlideEditor() {
   const stored = loadStoredSettings()
   if (stored?.slides) {
     restoreSlidesInto(slides, stored.slides)
+  }
+  if (stored?.slideContentRevision !== SLIDE_CONTENT_REVISION) {
+    applyDefaultSlideContent(slides, defaultSlidesData)
+    saveSlidesToStorage(slides, { slideContentRevision: SLIDE_CONTENT_REVISION })
   }
   normalizeSlidesToSixteenByNine(slides)
   if (stored?.slideBackgroundRevision !== SLIDE_BACKGROUND_REVISION) {
