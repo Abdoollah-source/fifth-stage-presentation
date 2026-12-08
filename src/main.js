@@ -23,7 +23,9 @@ import { createHud3D, findPois } from './hud3d.js'
 import { createHud2D } from './hud2d.js'
 import { loadDem } from './dem.js'
 import slidesData from './slides.json'
+const defaultSlideTemplates = slidesData.map((s) => ({ ...s }))
 const defaultSlideContent = slidesData.map(({ n, title, body }) => ({ n, title, body }))
+import { getSlidesMarkdown, applyMarkdownSlides, onSlidesMarkdownUpdate } from './slides-md.js'
 import {
   SETTINGS_STORAGE_KEY,
   loadStoredSettings,
@@ -337,6 +339,22 @@ if (storedSettings?.slideBackgroundRevision !== SLIDE_BACKGROUND_REVISION) {
   if (savedBackground.ok) storedSettings = loadStoredSettings()
 }
 
+// Always apply slides.md as the live source of truth for text, typography, and copied slides
+applyPresentationBackgroundStyle(slidesData)
+applyMarkdownSlides(slidesData, getSlidesMarkdown(), defaultSlideTemplates)
+normalizeSlidesToSixteenByNine(slidesData)
+
+onSlidesMarkdownUpdate((nextMd) => {
+  applyPresentationBackgroundStyle(slidesData)
+  applyMarkdownSlides(slidesData, nextMd, defaultSlideTemplates)
+  normalizeSlidesToSixteenByNine(slidesData)
+  saveSlidesToStorage(slidesData, {
+    slideBackgroundRevision: SLIDE_BACKGROUND_REVISION,
+    slideContentRevision: SLIDE_CONTENT_REVISION,
+  })
+  schedulePendingSlideSync()
+})
+
 let settingsSaveQueued = false
 function saveSettings() {
   if (settingsSaveQueued) return
@@ -363,6 +381,8 @@ function applyPendingSlideSyncWhenIdle() {
   pendingSlideSync = false
   panels.syncSlides()
   panels.prepareTextures()
+  const activeIdx = presenter?.isOutro?.() ? -1 : (presenter?.getCurrentIndex?.() ?? -1)
+  panels.updateOcclusionFades(camera, activeIdx, 1, params.slideFade !== 'off')
 }
 
 function schedulePendingSlideSync() {

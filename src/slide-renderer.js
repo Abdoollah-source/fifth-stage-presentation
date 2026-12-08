@@ -806,7 +806,7 @@ export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048
   const marginX = cw * pad.x
   const marginY = ch * pad.y
   const availW = cw - marginX * 2
-  const contentBottom = style.bgAlphaEnabled ? ch * style.bgAlphaMidpoint : ch
+  const contentBottom = style.bgAlphaEnabled ? ch * Math.max(0.88, style.bgAlphaMidpoint) : ch
   const availH = Math.max(1, contentBottom - marginY * 2)
 
   const titleText = entry?.title ? String(entry.title) : ''
@@ -828,11 +828,11 @@ export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048
   const rightX = isSplit ? marginX + availW * 0.48 : marginX
   const rightW = isSplit ? availW * 0.52 : availW
 
-  const baseTitleFactor = isTitleOnly ? 0.088 : 0.068
+  const baseTitleFactor = isTitleOnly ? 0.098 : 0.076
   let titleSize = Math.round(ch * baseTitleFactor * titleEl.sizeScale)
-  let subtitleSize = Math.round(ch * 0.044 * subtitleEl.sizeScale)
-  let bodySize = Math.round(ch * 0.040 * bodyEl.sizeScale)
-  let bulletsSize = Math.round(ch * 0.040 * bulletsEl.sizeScale)
+  let subtitleSize = Math.round(ch * 0.052 * subtitleEl.sizeScale)
+  let bodySize = Math.round(ch * 0.048 * bodyEl.sizeScale)
+  let bulletsSize = Math.round(ch * 0.048 * bulletsEl.sizeScale)
 
   let titleLines = []
   let subtitleLines = []
