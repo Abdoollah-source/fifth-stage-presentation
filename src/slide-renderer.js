@@ -49,8 +49,8 @@ export const SLIDE_DEFAULTS = {
   bgImageOpacity: 1.0,
   bgOverlayColor: '#000000',
   bgOverlayOpacity: 0.0,
-  titleColor: '#000000',
-  bodyColor: '#000000',
+  titleColor: '#ffffff',
+  bodyColor: '#ffffff',
   accentColor: '#4FB3A9',
   showDivider: true,
   paperGrain: false,
@@ -70,7 +70,7 @@ export const FONT_FAMILIES = {
 export const DEFAULT_TEXT_STYLE = {
   fontFamily: 'sans',
   fontSize: 0.04,
-  color: '#000000',
+  color: '#ffffff',
   align: 'left',
   bold: false,
   italic: false,
@@ -115,17 +115,19 @@ export function getPaperTextureTile() {
   paperTextureTile.width = 256
   paperTextureTile.height = 256
   const ctx = paperTextureTile.getContext('2d')
-  for (let i = 0; i < 180; i++) {
-    const x = (i * 73) % 256
-    const y = (i * 151) % 256
-    const length = 2 + ((i * 17) % 10)
-    ctx.strokeStyle = i % 2 ? 'rgba(92, 68, 38, 0.10)' : 'rgba(255, 255, 255, 0.22)'
-    ctx.lineWidth = i % 5 === 0 ? 1.2 : 0.7
-    ctx.beginPath()
-    ctx.moveTo(x, y)
-    ctx.lineTo(x + length, y + ((i % 3) - 1))
-    ctx.stroke()
+  const img = ctx.createImageData(256, 256)
+  const data = img.data
+  // Deterministic micro-etched frost grain
+  let seed = 1337
+  for (let i = 0; i < data.length; i += 4) {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    const v = (seed >>> 24) & 0xff
+    data[i] = v
+    data[i + 1] = v
+    data[i + 2] = Math.min(255, v + 8)
+    data[i + 3] = 14
   }
+  ctx.putImageData(img, 0, 0)
   return paperTextureTile
 }
 
@@ -346,6 +348,29 @@ function applyBackground(ctx, cw, ch, style, onImageReady, { preserveOpacity = f
 
   if (style.contourLines) drawTopographicLines(ctx, cw, ch)
 
+  // Neo-tactile upper-left light scatter, diagonal ray beam, and bottom-right cyan caustic
+  const ulCaustic = ctx.createRadialGradient(cw * 0.02, ch * 0.02, 0, cw * 0.02, ch * 0.02, Math.max(cw, ch) * 0.62)
+  ulCaustic.addColorStop(0, 'rgba(232, 248, 255, 0.34)')
+  ulCaustic.addColorStop(0.42, 'rgba(176, 224, 255, 0.14)')
+  ulCaustic.addColorStop(1, 'rgba(176, 224, 255, 0)')
+  ctx.fillStyle = ulCaustic
+  ctx.fillRect(0, 0, cw, ch)
+
+  const rayBeam = ctx.createLinearGradient(0, 0, cw * 0.85, ch * 0.95)
+  rayBeam.addColorStop(0, 'rgba(235, 248, 255, 0.16)')
+  rayBeam.addColorStop(0.32, 'rgba(210, 235, 255, 0.05)')
+  rayBeam.addColorStop(0.55, 'rgba(20, 32, 48, 0)')
+  rayBeam.addColorStop(1, 'rgba(6, 11, 20, 0.26)')
+  ctx.fillStyle = rayBeam
+  ctx.fillRect(0, 0, cw, ch)
+
+  const brCyan = ctx.createRadialGradient(cw * 0.97, ch * 0.97, 0, cw * 0.97, ch * 0.97, Math.max(cw, ch) * 0.36)
+  brCyan.addColorStop(0, 'rgba(78, 240, 255, 0.24)')
+  brCyan.addColorStop(0.48, 'rgba(58, 198, 255, 0.07)')
+  brCyan.addColorStop(1, 'rgba(58, 198, 255, 0)')
+  ctx.fillStyle = brCyan
+  ctx.fillRect(0, 0, cw, ch)
+
   if (style.bgAlphaEnabled && !preserveOpacity) {
     const rad = (style.bgAlphaAngle * Math.PI) / 180
     const cx = cw / 2
@@ -364,16 +389,19 @@ function applyBackground(ctx, cw, ch, style, onImageReady, { preserveOpacity = f
     ctx.restore()
   }
 
-  // A soft, inset highlight gives the glass a faint illuminated inner edge.
-  const inset = Math.max(4, Math.round(Math.min(cw, ch) * 0.008))
+  // Dual-corner edge-lit glass thickness: icy-white top-left, electric-cyan bottom-right
+  const inset = Math.max(2, Math.round(Math.min(cw, ch) * 0.004))
   const radius = Math.min(cw, ch) * 0.025
   ctx.save()
   ctx.beginPath()
   ctx.roundRect(inset, inset, cw - inset * 2, ch - inset * 2, radius)
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)'
-  ctx.lineWidth = Math.max(2, Math.round(Math.min(cw, ch) * 0.006))
-  ctx.shadowColor = 'rgba(255, 255, 255, 0.16)'
-  ctx.shadowBlur = Math.max(3, Math.round(Math.min(cw, ch) * 0.012))
+  const edgeGrad = ctx.createLinearGradient(0, 0, cw, ch)
+  edgeGrad.addColorStop(0, 'rgba(240, 252, 255, 0.78)')
+  edgeGrad.addColorStop(0.28, 'rgba(220, 242, 255, 0.24)')
+  edgeGrad.addColorStop(0.68, 'rgba(100, 220, 255, 0.16)')
+  edgeGrad.addColorStop(1, 'rgba(84, 240, 255, 0.88)')
+  ctx.strokeStyle = edgeGrad
+  ctx.lineWidth = Math.max(2, Math.round(Math.min(cw, ch) * 0.0035))
   ctx.stroke()
   ctx.restore()
 }
@@ -614,8 +642,8 @@ function drawStyledTextLine(ctx, text, anchorX, y, align, fontSize, elStyle, sca
   if (elStyle.shadowEnabled) {
     ctx.shadowColor = elStyle.shadowColor
     ctx.shadowBlur = elStyle.shadowBlur * scaleFactor
-    ctx.shadowOffsetX = 0
-    ctx.shadowOffsetY = elStyle.shadowOffsetY * scaleFactor
+    ctx.shadowOffsetX = Math.round((elStyle.shadowOffsetY || 6) * 0.65 * scaleFactor)
+    ctx.shadowOffsetY = Math.round((elStyle.shadowOffsetY || 6) * scaleFactor)
   }
 
   const metrics = ctx.measureText(text)
@@ -666,7 +694,7 @@ function drawStyledTextLine(ctx, text, anchorX, y, align, fontSize, elStyle, sca
   ctx.restore()
 }
 
-export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048, paperOnly = false, backgroundOnly = false, contentOnly = false, transmissionOnly = false, onImageReady = null, skipElement = null } = {}) {
+export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048, paperOnly = false, backgroundOnly = false, contentOnly = false, transmissionOnly = false, blurPx = 0, onImageReady = null, skipElement = null } = {}) {
   const safeW = Math.max(0.1, Number(w) || 5.5)
   const safeH = Math.max(0.1, Number(h) || 3.09375)
   const longSide = Math.max(256, Math.round(longSideTarget))
@@ -714,6 +742,23 @@ export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048
     return { width: cw, height: ch, regions: {} }
   }
 
+  if (contentOnly && blurPx > 0) {
+    const offscreen = document.createElement('canvas')
+    renderSlideToCanvas(offscreen, entry, safeW, safeH, {
+      longSideTarget: longSide,
+      contentOnly: true,
+      blurPx: 0,
+      onImageReady,
+      skipElement,
+    })
+    ctx.clearRect(0, 0, cw, ch)
+    ctx.save()
+    ctx.filter = `blur(${Math.max(1, Math.round(blurPx * scaleFactor))}px)`
+    ctx.drawImage(offscreen, 0, 0, cw, ch)
+    ctx.restore()
+    return { width: cw, height: ch, regions: {} }
+  }
+
   if (contentOnly) ctx.clearRect(0, 0, cw, ch)
   else applyBackground(ctx, cw, ch, style, onImageReady, { preserveOpacity: backgroundOnly })
 
@@ -729,7 +774,7 @@ export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048
 
   if (Array.isArray(entry?.elements)) {
     let regions = {}
-    if (entry.legacyContent) {
+    if (entry.legacyContent && entry.elements.length === 0) {
       const legacyKey = entry.elements.find((item) => item.id === skipElement)?.legacyKey || skipElement
       const legacyEntry = {
         ...entry,

@@ -3,7 +3,7 @@ import { renderSlideToCanvas, resolveElementStyle } from './slide-renderer.js'
 
 export const SETTINGS_STORAGE_KEY = 'monolith-terrain-settings-v1'
 export const RECOVERY_STORAGE_KEY = 'monolith-terrain-recovery-v1'
-export const SLIDE_BACKGROUND_REVISION = 'gynecology-frosted-glass-v5'
+export const SLIDE_BACKGROUND_REVISION = 'neo-tactile-glass-v2'
 export const SLIDE_CONTENT_REVISION = 'gynecology-content-slides-1-20-v1'
 
 export function applyDefaultSlideContent(slides, defaults) {
@@ -27,31 +27,32 @@ export function applyDefaultSlideContent(slides, defaults) {
 
 const PRESENTATION_BACKGROUND_STYLE = {
   bgType: 'linear',
-  bgColor: '#1F1C1A',
-  bgColor2: '#171513',
-  bgAngle: 180,
+  bgColor: '#263445',
+  bgColor2: '#0c111a',
+  bgAngle: 134,
   bgFadeEnabled: false,
   bgAlphaEnabled: true,
-  bgAlphaAngle: 180,
-  bgAlphaMidpoint: 0.85,
-  bgAlphaStartOpacity: 0.78,
-  bgAlphaMidOpacity: 0.78,
-  bgAlphaEndOpacity: 0.55,
+  bgAlphaAngle: 134,
+  bgAlphaMidpoint: 0.58,
+  bgAlphaStartOpacity: 0.68,
+  bgAlphaMidOpacity: 0.74,
+  bgAlphaEndOpacity: 0.88,
   bgOverlayOpacity: 0,
-  paperGrain: false,
+  paperGrain: true,
   fontFamily: 'sans',
-  titleColor: '#000000',
-  bodyColor: '#000000',
+  titleColor: '#ffffff',
+  bodyColor: '#ffffff',
+  accentColor: '#63efff',
   showDivider: true,
-  contourLines: true,
+  contourLines: false,
   panelBorder: false,
 }
 
 export function applyPresentationBackgroundStyle(slides) {
   const accents = {
-    laparoscopy: '#4FB3A9',
-    hysteroscopy: '#E0875A',
-    comparison: '#E2B04A',
+    laparoscopy: '#63efff',
+    hysteroscopy: '#7ae8ff',
+    comparison: '#9ef2ff',
   }
   let activeAccent = accents.laparoscopy
   for (const slide of slides) {
@@ -74,12 +75,37 @@ export function applyPresentationBackgroundStyle(slides) {
     else if (/\b(laparoscop\w*|laparo\w*|port placement|pneumoperitoneum)\b/.test(text)) activeAccent = accents.laparoscopy
 
     Object.assign(slide.style, PRESENTATION_BACKGROUND_STYLE, { accentColor: activeAccent })
-    for (const [key, fontFamily] of [['titleStyle', 'cinzel'], ['subtitleStyle', 'serif'], ['bodyStyle', 'sans'], ['bulletsStyle', 'sans']]) {
-      slide.style[key] = { ...(slide.style[key] || {}), fontFamily, color: '#000000', gradientEnabled: false }
+    for (const [key, fontFamily] of [
+      ['titleStyle', 'sans'],
+      ['subtitleStyle', 'serif'],
+      ['bodyStyle', 'sans'],
+      ['bulletsStyle', 'sans'],
+    ]) {
+      slide.style[key] = {
+        ...(slide.style[key] || {}),
+        fontFamily,
+        color: '#ffffff',
+        outlineWidth: 0,
+        shadowEnabled: true,
+        shadowColor: 'rgba(4, 8, 16, 0.52)',
+        shadowBlur: 14,
+        shadowOffsetY: 6,
+        gradientEnabled: false,
+      }
     }
     for (const item of Array.isArray(slide.elements) ? slide.elements : []) {
-      const fontFamily = item.type === 'title' ? 'cinzel' : item.type === 'subtitle' ? 'serif' : 'sans'
-      item.style = { ...(item.style || {}), fontFamily, color: '#000000', gradientEnabled: false }
+      const fontFamily = item.type === 'title' ? 'sans' : item.type === 'subtitle' ? 'serif' : 'sans'
+      item.style = {
+        ...(item.style || {}),
+        fontFamily,
+        color: '#ffffff',
+        outlineWidth: 0,
+        shadowEnabled: true,
+        shadowColor: 'rgba(4, 8, 16, 0.52)',
+        shadowBlur: 14,
+        shadowOffsetY: 6,
+        gradientEnabled: false,
+      }
     }
   }
 }

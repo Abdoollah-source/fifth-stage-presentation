@@ -2,6 +2,95 @@ const DB_NAME = 'monolith-presentation-assets'
 const STORE_NAME = 'images'
 const DB_VERSION = 1
 
+const MAX_SLIDE_IMAGES = 5
+
+const bundledSlideImageModules = import.meta.glob(
+  '../resources/images/**/*.{jpg,jpeg,png,JPG,JPEG,PNG}',
+  { eager: true, import: 'default' },
+)
+
+const bundledImagesBySlide = new Map()
+for (const [path, url] of Object.entries(bundledSlideImageModules)) {
+  const match = /\/resources\/images\/(\d+)\/([^/]+\.(?:jpe?g|png))$/i.exec(path.replace(/\\/g, '/'))
+  if (!match) continue
+  const slideNumber = Number(match[1])
+  const filename = match[2]
+  if (!Number.isInteger(slideNumber)) continue
+  const list = bundledImagesBySlide.get(slideNumber) || []
+  const cleanTitle = filename
+    .replace(/\.[^.]+$/, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\d{4}\s+\d{2}\s+\d{2}\b.*$/, '')
+    .trim() || `Visual ${list.length + 1}`
+  list.push({
+    id: `resource_${slideNumber}_${filename}`,
+    url,
+    filename,
+    title: cleanTitle,
+  })
+  bundledImagesBySlide.set(slideNumber, list)
+}
+
+for (const [slideNumber, list] of bundledImagesBySlide.entries()) {
+  list.sort((a, b) => a.filename.localeCompare(b.filename, undefined, { numeric: true, sensitivity: 'base' }))
+  if (list.length > MAX_SLIDE_IMAGES) {
+    bundledImagesBySlide.set(slideNumber, list.slice(0, MAX_SLIDE_IMAGES))
+  }
+}
+
+export function getAttachedImagesForSlide(entry) {
+  if (!entry) return []
+  const result = []
+  const seen = new Set()
+
+  const bundled = bundledImagesBySlide.get(entry.n)
+  if (bundled) {
+    for (const item of bundled) {
+      if (seen.has(item.id)) continue
+      seen.add(item.id)
+      result.push({
+        id: item.id,
+        url: item.url,
+        title: item.title,
+      })
+    }
+  }
+
+  if (Array.isArray(entry.attachedImages)) {
+    for (let i = 0; i < entry.attachedImages.length; i++) {
+      const item = entry.attachedImages[i]
+      if (!item) continue
+      const url = typeof item === 'string' ? item : item.url
+      const assetId = typeof item === 'object' ? item.assetId : undefined
+      const key = assetId || url
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      result.push({
+        id: key,
+        url: url || null,
+        assetId: assetId || null,
+        title: (typeof item === 'object' && item.title) ? item.title : `Visual ${result.length + 1}`,
+      })
+    }
+  }
+
+  if (Array.isArray(entry.elements)) {
+    for (const el of entry.elements) {
+      if (el?.type === 'image' && el.assetId && !seen.has(el.assetId)) {
+        seen.add(el.assetId)
+        result.push({
+          id: el.assetId,
+          url: null,
+          assetId: el.assetId,
+          title: el.title || `Visual ${result.length + 1}`,
+        })
+      }
+    }
+  }
+
+  return result.slice(0, MAX_SLIDE_IMAGES)
+}
+
 let dbPromise = null
 const imageCache = new Map()
 const loadingPromises = new Map()

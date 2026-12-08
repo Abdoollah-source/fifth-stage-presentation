@@ -268,6 +268,22 @@ restoreSettings(params, storedSettings?.params)
 // silently start an online DEM request when the presentation opens.
 params.source = 'noise'
 restoreSlidesInto(slidesData, storedSettings?.slides)
+let cleanedSlides = false
+for (const s of slidesData) {
+  if (Array.isArray(s.elements) && s.elements.length > 0 && s.legacyContent) {
+    delete s.legacyContent
+    cleanedSlides = true
+  }
+}
+if (slidesData.some((s) => s.n > 20)) {
+  const trimmed = slidesData.filter((s) => s.n >= 1 && s.n <= 20)
+  slidesData.splice(0, slidesData.length, ...trimmed)
+  cleanedSlides = true
+}
+if (cleanedSlides) {
+  const savedClean = saveSlidesToStorage(slidesData, { slideContentRevision: SLIDE_CONTENT_REVISION })
+  if (savedClean.ok) storedSettings = loadStoredSettings()
+}
 normalizeSlidesToSixteenByNine(slidesData)
 
 if (storedSettings?.slideContentRevision !== SLIDE_CONTENT_REVISION) {
@@ -1701,7 +1717,7 @@ function tick(timestamp) {
   } catch (error) {
     reportFrameStepError(0, error)
   }
-  if (refreshDivisor > 1 && rafCallbackCount % refreshDivisor !== 0) return
+  if (refreshDivisor > 1 && !panels?.isAnyVisualAnimating?.() && rafCallbackCount % refreshDivisor !== 0) return
   const dt = lastRenderTimestamp === null ? 0 : Math.max(0, (timestamp - lastRenderTimestamp) / 1000)
   lastRenderTimestamp = timestamp
   const frameTimeMs = dt * 1000
@@ -1910,6 +1926,7 @@ function tick(timestamp) {
   } else {
     panels.updateOcclusionFades(camera, activeSlideIndex, dt, params.slideFade !== 'off')
   }
+  panels.updateFloatingCards(dt, t)
   } catch (error) {
     reportFrameStepError(3, error)
   }
@@ -1941,13 +1958,15 @@ function tick(timestamp) {
   if (!frameStepFailed[7]) try {
   const openingTitleFocus = presenter.getMode() === 'present' && (presenter.getCurrentIndex() === -1 || presenter.isOutro())
   if (params.autoFocus || openingTitleFocus) {
+    const activeSlideForDof = presenter.isOutro() ? -1 : presenter.getCurrentIndex()
+    const cardFocusOffset = activeSlideForDof >= 0 ? panels.getCardFocusZOffset(activeSlideForDof) : 0
     if (slideIdle.active && !tween.active && !tour.active) {
-      params.focusDistance = slideIdle.focusDistance
+      params.focusDistance = Math.max(0.5, slideIdle.focusDistance - cardFocusOffset)
     } else {
-      const slideIndex = presenter.isOutro() ? -1 : presenter.getCurrentIndex()
+      const slideIndex = activeSlideForDof
       const slideTarget = slideIndex >= 0 ? panels.getPanels()[slideIndex]?.mesh.position : null
       if (slideTarget) {
-        params.focusDistance = camera.position.distanceTo(slideTarget)
+        params.focusDistance = Math.max(0.5, camera.position.distanceTo(slideTarget) - cardFocusOffset)
       } else if (openingTitleFocus) {
         openingTitle.getFocusPoint(_focusTarget)
         params.focusDistance = camera.position.distanceTo(_focusTarget)

@@ -26,8 +26,10 @@ export function initPresenter({
 
   function goToSlide(index) {
     if (index < 0 || index >= panels.count) return
+    const prevSlideIndex = currentSlide
     currentSlide = index
     afterPresentation = false
+    panels.collapseAllVisuals?.({ instant: Math.abs(index - prevSlideIndex) > 1 })
     const pose = panels.getPose(index)
     if (pose) {
       flyTo(pose.position, pose.target)
@@ -37,6 +39,13 @@ export function initPresenter({
   function nextSlide() {
     if (currentSlide === -1) {
       goToSlide(0)
+    } else if (
+      isPresentMode
+      && !afterPresentation
+      && panels.hasSlideVisuals?.(currentSlide)
+      && !panels.isSlideVisualsExpanded?.(currentSlide)
+    ) {
+      panels.expandSlideVisuals?.(currentSlide)
     } else if (currentSlide < panels.count - 1) {
       goToSlide(currentSlide + 1)
     } else if (isPresentMode && !afterPresentation) {
@@ -51,11 +60,21 @@ export function initPresenter({
       goToSlide(currentSlide)
       return
     }
+    if (
+      isPresentMode
+      && currentSlide >= 0
+      && panels.hasSlideVisuals?.(currentSlide)
+      && panels.isSlideVisualsExpanded?.(currentSlide)
+    ) {
+      panels.collapseSlideVisuals?.(currentSlide)
+      return
+    }
     if (currentSlide > 0) {
       goToSlide(currentSlide - 1)
     } else if (currentSlide === 0) {
       currentSlide = -1
       afterPresentation = false
+      panels.collapseAllVisuals?.({ instant: true })
       onReturnToIntro()
     }
   }
@@ -147,6 +166,12 @@ export function initPresenter({
         e.preventDefault()
       }
       nextSlide()
+      return
+    }
+
+    if (e.key === 'Escape' && isPresentMode && currentSlide >= 0 && panels.isSlideVisualsExpanded?.(currentSlide)) {
+      e.preventDefault()
+      panels.collapseSlideVisuals?.(currentSlide)
       return
     }
 

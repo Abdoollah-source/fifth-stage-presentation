@@ -3,6 +3,11 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js'
 import { enableScrub } from './scrub.js'
 import { renderSlideToCanvas } from './slide-renderer.js'
 import { applyPresentationBackgroundStyle, hasSlideCustomAppearance } from './slide-store.js'
+import {
+  createSlideFloatingCards,
+  createSlideOuterBloomMesh,
+  updateSlideOuterBloomGeometry,
+} from './floating-cards.js'
 
 // Reusable math objects (no per-frame allocations)
 const _raycaster = new THREE.Raycaster()
@@ -130,12 +135,11 @@ function createCornerNumberTexture(number, { renderer, onTextureUpload } = {}) {
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   const numText = String(number).padStart(2, '0')
-  ctx.lineJoin = 'round'
-  ctx.miterLimit = 2
-  ctx.strokeStyle = '#ffffff'
-  ctx.lineWidth = 2
-  ctx.strokeText(numText, 61, 65)
-  ctx.fillStyle = '#000000'
+  ctx.shadowColor = 'rgba(4, 8, 16, 0.55)'
+  ctx.shadowBlur = 10
+  ctx.shadowOffsetX = 2
+  ctx.shadowOffsetY = 3
+  ctx.fillStyle = '#ffffff'
   ctx.fillText(numText, 61, 65)
 
   const texture = new THREE.CanvasTexture(canvas)
@@ -158,14 +162,14 @@ function layoutCornerNumber(mesh, entry) {
     entry.h * 0.5 - entry.h * 0.06 - height * 0.5, 0.025)
 }
 
-function createSlideTextTexture(entry, w, h, { sharpness = 1.0, renderer, paperOnly = false, backgroundOnly = false, contentOnly = false, transmissionOnly = false, onTextureUpload = null, onTextureRefresh = null } = {}) {
+function createSlideTextTexture(entry, w, h, { sharpness = 1.0, renderer, paperOnly = false, backgroundOnly = false, contentOnly = false, transmissionOnly = false, blurPx = 0, onTextureUpload = null, onTextureRefresh = null } = {}) {
   // Use at least 2048 pixels on the long side as required
-  const baseDim = paperOnly ? 1024 : 2048
+  const baseDim = paperOnly ? 1024 : blurPx > 0 ? 1024 : 2048
   const longSideTarget = Math.max(baseDim, Math.round(baseDim * (sharpness || 1.0)))
   const canvas = document.createElement('canvas')
   const texture = new THREE.CanvasTexture(canvas)
   const slideLabel = `slide ${String(entry.n).padStart(2, '0')}`
-  const textureKind = transmissionOnly ? 'transmission' : paperOnly ? 'paper tint' : backgroundOnly ? 'background' : contentOnly ? 'content text' : 'full slide'
+  const textureKind = transmissionOnly ? 'transmission' : paperOnly ? 'paper tint' : backgroundOnly ? 'background' : blurPx > 0 ? 'blurred content' : contentOnly ? 'content text' : 'full slide'
   if (onTextureUpload) {
     texture.onUpdate = () => onTextureUpload(`${slideLabel} ${textureKind} ${canvas.width}x${canvas.height}`)
   }
@@ -182,9 +186,10 @@ function createSlideTextTexture(entry, w, h, { sharpness = 1.0, renderer, paperO
     backgroundOnly,
     contentOnly,
     transmissionOnly,
+    blurPx,
     onImageReady: () => {
       onTextureRefresh?.(`${slideLabel} ${textureKind} canvas redraw`)
-      renderSlideToCanvas(canvas, entry, w, h, { longSideTarget, paperOnly, backgroundOnly, contentOnly, transmissionOnly })
+      renderSlideToCanvas(canvas, entry, w, h, { longSideTarget, paperOnly, backgroundOnly, contentOnly, transmissionOnly, blurPx })
       texture.needsUpdate = true
     },
   })
@@ -307,12 +312,16 @@ export function createSlidePanels({
       content: hasContent
         ? createSlideTextTexture(entry, w, h, { sharpness: currentSharpness, renderer, contentOnly: true, onTextureUpload, onTextureRefresh })
         : blankContentTexture,
+      blurredContent: hasContent
+        ? createSlideTextTexture(entry, w, h, { sharpness: 0.5, renderer, contentOnly: true, blurPx: 16, onTextureUpload, onTextureRefresh })
+        : blankContentTexture,
     }
   }
   function updateContactShadow(shadow, entry) {
     const groundY = terrain.sample(entry.x, entry.z)
-    shadow.position.set(entry.x, groundY + 0.035, entry.z)
-    shadow.scale.set(entry.w * 1.28, entry.w * 0.46, 1)
+    // Offset slightly down-right (+X, +Z) to match upper-left key light
+    shadow.position.set(entry.x + entry.w * 0.06, groundY + 0.035, entry.z + entry.w * 0.05)
+    shadow.scale.set(entry.w * 1.36, entry.w * 0.52, 1)
   }
 
   function refreshPanelTextures(p) {
@@ -321,14 +330,21 @@ export function createSlidePanels({
     p.material.map = p.editTexture
     renderer.initTexture(p.editTexture)
     if (p.presentContentTexture !== blankContentTexture) p.presentContentTexture.dispose()
+    if (p.presentBlurredTexture && p.presentBlurredTexture !== blankContentTexture) p.presentBlurredTexture.dispose()
     const presentLayers = getPresentationLayers(p.entry, p.entry.w, p.entry.h)
     p.presentTexture = presentLayers.tint
     p.presentContentTexture = presentLayers.content
+    p.presentBlurredTexture = presentLayers.blurredContent
     p.tintMaterial.map = presentLayers.tint
     p.contentMaterial.map = presentLayers.content
     p.contentMaterial.needsUpdate = true
+    if (p.blurredContentMaterial) {
+      p.blurredContentMaterial.map = presentLayers.blurredContent
+      p.blurredContentMaterial.needsUpdate = true
+    }
     renderer.initTexture(presentLayers.tint)
     if (presentLayers.content !== blankContentTexture) renderer.initTexture(presentLayers.content)
+    if (presentLayers.blurredContent !== blankContentTexture) renderer.initTexture(presentLayers.blurredContent)
     p.pendingTextureRefresh = false
   }
 
@@ -369,20 +385,37 @@ export function createSlidePanels({
       side: THREE.DoubleSide,
       transparent: true,
       depthWrite: false,
+      toneMapped: false,
       fog: false,
     })
+    contentMaterial.color.setScalar(currentBrightness * 2.2)
     const contentMesh = new THREE.Mesh(geo, contentMaterial)
     contentMesh.position.z = 0.012
-    contentMesh.renderOrder = 1
+    contentMesh.renderOrder = 2
     contentMesh.visible = currentMode === 'present'
     mesh.add(contentMesh)
+
+    const blurredContentMaterial = new THREE.MeshBasicMaterial({
+      map: presentLayers.blurredContent,
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+    })
+    const blurredContentMesh = new THREE.Mesh(geo, blurredContentMaterial)
+    blurredContentMesh.position.z = 0.013
+    blurredContentMesh.renderOrder = 2
+    blurredContentMesh.visible = false
+    mesh.add(blurredContentMesh)
 
     const tintMaterial = new THREE.MeshBasicMaterial({
       map: presentLayers.tint,
       color: 0xffffff,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.64,
       depthWrite: false,
       fog: false,
     })
@@ -392,7 +425,10 @@ export function createSlidePanels({
     tintMesh.renderOrder = 1
     tintMesh.visible = currentMode === 'present'
     mesh.add(tintMesh)
-    contentMesh.renderOrder = 2
+
+    const bloomMesh = createSlideOuterBloomMesh(entry.w, entry.h)
+    bloomMesh.visible = currentMode === 'present'
+    mesh.add(bloomMesh)
 
     const numberTexture = createCornerNumberTexture(entry.n, { renderer, onTextureUpload })
     const numberMaterial = new THREE.MeshBasicMaterial({
@@ -449,7 +485,7 @@ export function createSlidePanels({
     updateFacing(mesh, entry, index)
     updateContactShadow(shadow, entry)
 
-    return {
+    const panelObj = {
       entry,
       index,
       mesh,
@@ -460,17 +496,25 @@ export function createSlidePanels({
       tintMaterial,
       contentMesh,
       contentMaterial,
+      blurredContentMesh,
+      blurredContentMaterial,
+      bloomMesh,
       outline,
       editTexture,
       presentTexture,
       presentContentTexture: presentLayers.content,
+      presentBlurredTexture: presentLayers.blurredContent,
       numberMesh,
       numberMaterial,
       numberTexture,
       shadowMaterial,
       fadeOpacity: 1,
       fadeHold: 0,
+      recedeFactor: 0,
+      floatingCards: null,
     }
+    panelObj.floatingCards = createSlideFloatingCards(panelObj, { renderer, onTextureUpload })
+    return panelObj
   }
 
   slides.forEach((entry, index) => {
@@ -530,7 +574,10 @@ export function createSlidePanels({
     p.mesh.geometry.dispose()
     p.mesh.geometry = geometry
     p.contentMesh.geometry = geometry
+    p.blurredContentMesh.geometry = geometry
     p.tintMesh.geometry = geometry
+    updateSlideOuterBloomGeometry(p.bloomMesh, p.entry.w, p.entry.h)
+    p.floatingCards?.updateLayoutSizes()
     p.outline.geometry.dispose()
     p.outline.geometry = outlineGeometry
 
@@ -837,16 +884,23 @@ export function createSlidePanels({
     panels.forEach((p) => {
       p.mesh.visible = true
       p.outline.visible = !isPresent || Boolean(p.entry.style?.panelBorder)
-      p.outline.material.color.set(isPresent ? 0xf4efe6 : 0xff4d00)
-      p.outline.material.opacity = isPresent ? 0.24 : 0.5
+      p.outline.material.color.set(isPresent ? 0x63efff : 0xff4d00)
+      p.outline.material.opacity = isPresent ? 0.14 : 0.5
       const hasAlphaBackground = Boolean(p.entry.style?.bgAlphaEnabled)
       p.contentMesh.visible = isPresent
+      p.blurredContentMesh.visible = false
       p.tintMesh.visible = isPresent
+      p.bloomMesh.visible = isPresent
+      p.bloomMesh.material.uniforms.uOpacity.value = isPresent ? 1 : 0
       p.material.transparent = !isPresent || hasAlphaBackground
       // Keep panel depth available to the DOF pass so slide text stays in focus.
       p.material.depthWrite = true
       p.fadeOpacity = 1
       p.fadeHold = 0
+      p.recedeFactor = 0
+      p.contentMesh.scale.set(1, 1, 1)
+      p.blurredContentMesh.scale.set(1, 1, 1)
+      p.floatingCards?.setExpanded(false, { instant: true })
       p.material.opacity = 0.65
       p.glassMaterial.opacity = 1
       p.glassMaterial.transmission = 1
@@ -854,10 +908,11 @@ export function createSlidePanels({
       p.glassMaterial.depthWrite = true
       p.mesh.material = isPresent ? p.glassMaterial : p.material
       p.contentMaterial.opacity = 1
-      p.tintMaterial.opacity = 0.42
+      p.blurredContentMaterial.opacity = 0
+      p.tintMaterial.opacity = 0.64
       p.material.needsUpdate = true
       p.numberMaterial.opacity = 0.72
-      p.numberMaterial.color.set(0xffffff)
+      p.numberMaterial.color.setScalar(currentBrightness * 2.2)
     })
   }
 
@@ -974,9 +1029,14 @@ export function createSlidePanels({
       p.glassMaterial.transmission = p.fadeOpacity
       p.glassMaterial.transparent = isFading
       p.glassMaterial.depthWrite = !isFading
-      p.contentMaterial.opacity = isPresent ? p.fadeOpacity : 0
-      p.tintMaterial.opacity = isPresent ? 0.42 * p.fadeOpacity : 0
-      p.numberMaterial.opacity = 0.72 * (isPresent ? p.fadeOpacity : 1)
+      const r = p.recedeFactor || 0
+      p.contentMaterial.opacity = isPresent ? p.fadeOpacity * (1 - r * 0.85) : 0
+      p.blurredContentMaterial.opacity = isPresent ? p.fadeOpacity * r * 0.28 : 0
+      p.blurredContentMesh.visible = isPresent && r > 0.01 && !isHidden
+      p.tintMaterial.opacity = isPresent ? 0.64 * p.fadeOpacity : 0
+      p.bloomMesh.visible = isPresent && !isHidden
+      p.bloomMesh.material.uniforms.uOpacity.value = p.fadeOpacity
+      p.numberMaterial.opacity = 0.72 * (isPresent ? p.fadeOpacity : 1) * (1 - r * 0.75)
     }
   }
 
@@ -1004,7 +1064,8 @@ export function createSlidePanels({
     currentBrightness = brightness
     panels.forEach((p) => {
       p.material.color.setScalar(brightness)
-      p.contentMaterial.color.setScalar(brightness)
+      p.contentMaterial.color.setScalar(brightness * 2.2)
+      p.numberMaterial.color.setScalar(brightness * 2.2)
       p.tintMaterial.color.setScalar(brightness)
     })
   }
@@ -1033,6 +1094,7 @@ export function createSlidePanels({
   }
 
   function disposeSinglePanel(p) {
+    p.floatingCards?.dispose()
     group.remove(p.mesh)
     group.remove(p.shadow)
     p.mesh.geometry.dispose()
@@ -1041,6 +1103,9 @@ export function createSlidePanels({
     p.glassMaterial.dispose()
     p.tintMaterial.dispose()
     p.contentMaterial.dispose()
+    p.blurredContentMaterial.dispose()
+    p.bloomMesh.geometry.dispose()
+    p.bloomMesh.material.dispose()
     p.outline.material.dispose()
     p.editTexture.dispose()
     p.numberMesh.geometry.dispose()
@@ -1049,6 +1114,7 @@ export function createSlidePanels({
     p.shadow.geometry.dispose()
     p.shadowMaterial.dispose()
     if (p.presentContentTexture !== blankContentTexture) p.presentContentTexture.dispose()
+    if (p.presentBlurredTexture && p.presentBlurredTexture !== blankContentTexture) p.presentBlurredTexture.dispose()
   }
 
   function syncSlides() {
@@ -1072,7 +1138,7 @@ export function createSlidePanels({
   function prepareTextures() {
     const seen = new Set()
     for (const p of panels) {
-      for (const texture of [p.editTexture, p.presentTexture, p.presentContentTexture, p.numberTexture]) {
+      for (const texture of [p.editTexture, p.presentTexture, p.presentContentTexture, p.presentBlurredTexture, p.numberTexture]) {
         if (!texture || seen.has(texture)) continue
         seen.add(texture)
         renderer.initTexture(texture)
@@ -1218,6 +1284,83 @@ export function createSlidePanels({
     targetFolder.add(actions, 'copySlidesJson').name('Copy slides JSON')
   }
 
+  function hasSlideVisuals(index) {
+    const p = panels[index]
+    return Boolean(p?.floatingCards && p.floatingCards.count > 0)
+  }
+
+  function isSlideVisualsExpanded(index) {
+    const p = panels[index]
+    return Boolean(p?.floatingCards?.isExpanded())
+  }
+
+  function expandSlideVisuals(index, { instant = false } = {}) {
+    const p = panels[index]
+    if (!p?.floatingCards) return false
+    p.floatingCards.setExpanded(true, { instant })
+    return true
+  }
+
+  function collapseSlideVisuals(index, { instant = false } = {}) {
+    const p = panels[index]
+    if (!p?.floatingCards) return false
+    p.floatingCards.setExpanded(false, { instant })
+    return true
+  }
+
+  function collapseAllVisuals({ instant = false, exceptIndex = -1 } = {}) {
+    for (let i = 0; i < panels.length; i++) {
+      if (i === exceptIndex) continue
+      const p = panels[i]
+      if (p?.floatingCards?.isExpanded()) {
+        p.floatingCards.setExpanded(false, { instant })
+      }
+    }
+  }
+
+  function handleVisualClick(index, pointerNdc, activeCamera) {
+    if (currentMode !== 'present') return false
+    const p = panels[index]
+    if (!p?.floatingCards) return false
+    if (!p.floatingCards.isExpanded() && p.floatingCards.isHitByPointer(pointerNdc, activeCamera)) {
+      p.floatingCards.setExpanded(true)
+      return true
+    }
+    return false
+  }
+
+  function getCardFocusZOffset(index) {
+    const p = panels[index]
+    return p?.floatingCards ? p.floatingCards.getFocusZOffset() : 0
+  }
+
+  function isAnyVisualAnimating() {
+    for (let i = 0; i < panels.length; i++) {
+      if (panels[i]?.floatingCards?.isAnimating()) return true
+    }
+    return false
+  }
+
+  function updateFloatingCards(dt, t) {
+    const isPresent = currentMode === 'present'
+    for (let i = 0; i < panels.length; i++) {
+      const p = panels[i]
+      if (!p.floatingCards) continue
+      const avgEased = p.floatingCards.update(dt, t, isPresent, p.fadeOpacity)
+      const r = typeof avgEased === 'number' ? avgEased : 0
+      p.recedeFactor = r
+      const contentScale = 1 - r * 0.05
+      p.contentMesh.scale.set(contentScale, contentScale, 1)
+      p.blurredContentMesh.scale.set(contentScale, contentScale, 1)
+      if (isPresent) {
+        p.contentMaterial.opacity = p.fadeOpacity * (1 - r * 0.85)
+        p.blurredContentMaterial.opacity = p.fadeOpacity * r * 0.28
+        p.blurredContentMesh.visible = r > 0.01 && p.fadeOpacity > 0.001
+        p.numberMaterial.opacity = 0.72 * p.fadeOpacity * (1 - r * 0.75)
+      }
+    }
+  }
+
   return {
     group,
     get count() {
@@ -1241,6 +1384,15 @@ export function createSlidePanels({
     syncSlides,
     prepareTextures,
     flushPendingTextureRefreshes,
+    hasSlideVisuals,
+    isSlideVisualsExpanded,
+    expandSlideVisuals,
+    collapseSlideVisuals,
+    collapseAllVisuals,
+    handleVisualClick,
+    getCardFocusZOffset,
+    isAnyVisualAnimating,
+    updateFloatingCards,
     get hasPendingTextureRefresh() {
       return pendingTextureRefresh
     },
