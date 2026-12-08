@@ -36,6 +36,7 @@ import {
   applyPresentationBackgroundStyle,
 } from './slide-store.js'
 import { createSlidePanels } from './slides.js'
+import { slideFontReady } from './slide-renderer.js'
 import { createOpeningTitle } from './opening-title.js'
 import { createIntroCamera } from './intro-camera.js'
 import { initPresenter } from './present.js'
@@ -55,7 +56,7 @@ const DEM_PRESETS = {
 
 const params = {
   // terrain source
-  source: 'real',
+  source: 'noise',
   demLocation: 'Monument Valley',
   demLat: 36.998,
   demLon: -110.0984,
@@ -176,7 +177,7 @@ const params = {
 
 let storedSettings = loadStoredSettings()
 
-const PERF_EVENT_NAMES = ['', 'flight start', 'flight end', 'arrival', 'idle motion start', 'texture upload', 'shader compile start', 'mode switch', 'long frame', 'shader compile complete']
+const PERF_EVENT_NAMES = ['', 'flight start', 'flight end', 'arrival', 'idle motion start', 'texture upload', 'shader compile start', 'mode switch', 'long frame', 'shader compile complete', 'texture canvas redraw']
 const PERF_FRAME_CAPACITY = 4096
 const PERF_EVENT_CAPACITY = 256
 const perfFrameTimes = new Float32Array(PERF_FRAME_CAPACITY)
@@ -184,6 +185,7 @@ const perfFrameStamps = new Float64Array(PERF_FRAME_CAPACITY)
 const perfMetricScratch = new Float32Array(PERF_FRAME_CAPACITY)
 const perfEventTimes = new Float64Array(PERF_EVENT_CAPACITY)
 const perfEventTypes = new Uint8Array(PERF_EVENT_CAPACITY)
+const perfEventDetails = new Array(PERF_EVENT_CAPACITY).fill('')
 const refreshSamples = new Float64Array(512)
 let perfFrameWrite = 0
 let perfFrameCount = 0
@@ -199,12 +201,26 @@ let rafCallbackCount = 0
 let presentationLightTransitionActive = false
 let freezeShadowPassesThisFrame = false
 let shadowFreezeWasActive = false
+let perfFadeCpuMs = 0
+let perfShadowCpuMs = 0
+let perfShadowMapRenderCount = 0
+let perfBreakdownFrameCount = 0
+let perfBreakdownElapsed = 0
+// A failed step is disabled after its first exception so it cannot throw again each frame.
+const frameStepFailed = new Uint8Array(14)
+
+function reportFrameStepError(step, error) {
+  if (frameStepFailed[step]) return
+  frameStepFailed[step] = 1
+  window.__showAppError?.(error)
+}
 const performanceDisplay = { refreshRate: 'measuring…', chosenCap: '30 fps (initial)' }
 let performanceInfoControllers = null
 
-function recordPerfEvent(type, timestamp = performance.now()) {
+function recordPerfEvent(type, timestamp = performance.now(), detail = '') {
   perfEventTimes[perfEventWrite] = timestamp
   perfEventTypes[perfEventWrite] = type
+  perfEventDetails[perfEventWrite] = detail
   perfEventWrite = (perfEventWrite + 1) % PERF_EVENT_CAPACITY
   perfEventCount = Math.min(PERF_EVENT_CAPACITY, perfEventCount + 1)
 }
@@ -248,6 +264,9 @@ function restoreSettings(target, saved) {
 }
 
 restoreSettings(params, storedSettings?.params)
+// Terrain source is a deliberate per-session choice; saved parameters cannot
+// silently start an online DEM request when the presentation opens.
+params.source = 'noise'
 restoreSlidesInto(slidesData, storedSettings?.slides)
 normalizeSlidesToSixteenByNine(slidesData)
 
@@ -320,6 +339,7 @@ let slideSyncScheduled = false
 let panelTextureFlushScheduled = false
 
 function applyPendingSlideSyncWhenIdle() {
+  assertTerrainReady()
   if (tween.active || tour.active || introCamera.active) {
     pendingSlideSync = true
     return
@@ -350,6 +370,7 @@ function schedulePanelTextureFlush() {
   const run = () => {
     panelTextureFlushScheduled = false
     if (tween.active || tour.active || introCamera.active) return
+    assertTerrainReady()
     panels.flushPendingTextureRefreshes()
   }
   if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1000 })
@@ -381,6 +402,31 @@ const renderer = new THREE.WebGLRenderer({
   stencil: false,
   depth: false,
 })
+const gpuInfo = (() => {
+  try {
+    const gl = renderer.getContext()
+    const debugInfo = gl.getExtension('WEBGL_debug_renderer_info')
+    const rendererName = debugInfo
+      ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)
+      : 'WEBGL_debug_renderer_info unavailable'
+    const vendorName = debugInfo
+      ? gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL)
+      : `${gl.getParameter(gl.VENDOR)} (masked; debug extension unavailable)`
+    return {
+      renderer: rendererName || 'Renderer unavailable',
+      vendor: vendorName || 'Vendor unavailable',
+      maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+      webglVersion: gl.getParameter(gl.VERSION),
+    }
+  } catch {
+    return {
+      renderer: 'WebGL information unavailable',
+      vendor: 'Unavailable',
+      maxTextureSize: 'Unavailable',
+      webglVersion: 'Unavailable',
+    }
+  }
+})()
 renderer.setPixelRatio(params.pixelRatio)
 renderer.setSize(window.innerWidth, window.innerHeight)
 renderer.shadowMap.enabled = true
@@ -470,6 +516,13 @@ function applyShadowMode() {
 // ------------------------------------------------------------------ world
 
 const terrain = new Terrain(params)
+function assertTerrainReady() {
+  const position = terrain.mesh.geometry?.getAttribute('position')
+  if (typeof terrain.sample !== 'function' || !position || position.count === 0) {
+    throw new Error('Terrain geometry is not ready')
+  }
+}
+assertTerrainReady()
 scene.add(terrain.mesh)
 const openingTitle = createOpeningTitle(scene, terrain, {
   onGeometryChange: () => {
@@ -606,6 +659,7 @@ function syncOrbitControlsAfterFlight() {
 // pose to restore when a selection is closed: wherever the camera was pre-click
 const returnPose = { saved: false, pos: new THREE.Vector3(), target: new THREE.Vector3() }
 
+assertTerrainReady()
 const panels = createSlidePanels({
   slides: slidesData,
   terrain,
@@ -621,9 +675,36 @@ const panels = createSlidePanels({
     saveSettings()
     followEditedSlide(index)
   },
-  onTextureUpload: () => recordPerfEvent(5),
+  onTextureUpload: (detail) => recordPerfEvent(5, performance.now(), detail),
+  onTextureRefresh: (detail) => recordPerfEvent(10, performance.now(), detail),
   isCameraMoving: () => tween.active || tour.active || introCamera.active,
 })
+
+const gpuTextureSeen = new Set()
+function addPanelTextureMemory(texture) {
+  if (!texture || gpuTextureSeen.has(texture)) return 0
+  gpuTextureSeen.add(texture)
+  const image = texture.image
+  return (image?.width || 0) * (image?.height || 0) * 4 * 1.33
+}
+function estimatePanelTextureMemoryMB() {
+  gpuTextureSeen.clear()
+  let bytes = 0
+  for (const panel of panels.getPanels()) {
+    bytes += addPanelTextureMemory(panel.editTexture)
+    bytes += addPanelTextureMemory(panel.presentTexture)
+    bytes += addPanelTextureMemory(panel.presentContentTexture)
+    bytes += addPanelTextureMemory(panel.numberTexture)
+  }
+  return bytes / (1024 * 1024)
+}
+const gpuDisplay = {
+  renderer: gpuInfo.renderer,
+  vendor: gpuInfo.vendor,
+  maxTextureSize: String(gpuInfo.maxTextureSize),
+  webglVersion: gpuInfo.webglVersion,
+  textureMemory: `${estimatePanelTextureMemoryMB().toFixed(1)} MB (estimate)`,
+}
 
 // ------------------------------------------------------------------ tour mode
 
@@ -705,6 +786,7 @@ function followEditedSlide(index) {
 let slideFlightTarget = false
 const _idleDirection = new THREE.Vector3()
 const _idleSide = new THREE.Vector3()
+const _idleOffset = new THREE.Vector3()
 const IDLE_PERIOD = 12
 
 function getIdleOffset(out, position, target, elapsed, fade, amount) {
@@ -974,23 +1056,42 @@ let demBusy = false
 async function loadRealTerrain() {
   if (demBusy) return
   demBusy = true
+  let timeoutId = 0
+  let controller = null
   loadingEl.textContent = 'fetching elevation tiles…'
   loadingEl.classList.remove('hidden')
   try {
-    dem = await loadDem({ lat: params.demLat, lon: params.demLon, zoom: params.demZoom })
+    controller = new AbortController()
+    const timeout = new Promise((resolve, reject) => {
+      timeoutId = setTimeout(() => {
+        controller.abort()
+        reject(new Error('Real terrain request timed out after 10 seconds'))
+      }, 10000)
+    })
+    dem = await Promise.race([
+      loadDem({ lat: params.demLat, lon: params.demLon, zoom: params.demZoom, signal: controller.signal }),
+      timeout,
+    ])
+    clearTimeout(timeoutId)
     terrain.setDem(dem)
     params.source = 'real'
     gui.controllersRecursive().forEach((c) => c.updateDisplay())
     loadingEl.textContent = 'generating terrain…'
     regenerateTerrain()
   } catch (err) {
+    controller?.abort()
     console.error('DEM load failed:', err)
-    loadingEl.textContent = 'elevation fetch failed — check connection'
-    setTimeout(() => {
-      loadingEl.classList.add('hidden')
-      loadingEl.textContent = 'generating terrain…'
-    }, 2600)
+    dem = null
+    terrain.setDem(null)
+    params.source = 'noise'
+    gui.controllersRecursive().forEach((c) => c.updateDisplay())
+    saveSettings()
+    loadingEl.classList.add('hidden')
+    loadingEl.textContent = 'generating terrain…'
+    window.__showAppNotice?.('Real terrain failed to load: using procedural')
+    regenerateTerrain()
   } finally {
+    if (timeoutId) clearTimeout(timeoutId)
     demBusy = false
   }
 }
@@ -1004,6 +1105,7 @@ function regenerateTerrain() {
   requestAnimationFrame(() =>
     setTimeout(() => {
       terrain.rebuild(params)
+      assertTerrainReady()
       terrain.rebuildRoughness(params)
       openingTitle.reposition()
       updateHomePose()
@@ -1285,6 +1387,14 @@ performanceInfoControllers = {
 }
 performanceInfoControllers.refresh.disable()
 performanceInfoControllers.cap.disable()
+const gpuInfoControllers = {
+  renderer: fPerf.add(gpuDisplay, 'renderer').name('GPU renderer'),
+  vendor: fPerf.add(gpuDisplay, 'vendor').name('GPU vendor'),
+  maxTextureSize: fPerf.add(gpuDisplay, 'maxTextureSize').name('max texture size'),
+  webglVersion: fPerf.add(gpuDisplay, 'webglVersion').name('WebGL version'),
+  textureMemory: fPerf.add(gpuDisplay, 'textureMemory').name('panel texture memory (estimate)'),
+}
+for (const controller of Object.values(gpuInfoControllers)) controller.disable()
 fPerf.add({ copyPerformanceLog }, 'copyPerformanceLog').name('copy performance log')
 fPerf
   .add(params, 'shadowRes', [1024, 2048, 4096])
@@ -1337,6 +1447,7 @@ fPerf.close()
 fLight.close()
 fSlides.close()
 
+let gpuStartupNotice = null
 const presenter = initPresenter({
   panels,
   flyTo,
@@ -1360,9 +1471,23 @@ const presenter = initPresenter({
     openingTitle.setVariant('outro')
     introCamera.startOutro()
   },
+  onReturnToIntro: () => {
+    tween.active = false
+    tour.active = false
+    slideIdle.active = false
+    slideIdle.departureActive = false
+    slideIdle.followActive = false
+    camera.up.set(0, 1, 0)
+    openingTitle.setVariant('intro')
+    introCamera.startOutro()
+  },
   onModeSwitch: () => {
     recordPerfEvent(7)
     resetPerformanceBreakdown()
+    if (gpuStartupNotice) {
+      gpuStartupNotice.remove()
+      gpuStartupNotice = null
+    }
   },
   onCancelCameraMotion: () => {
     openingTitle.setVariant('intro')
@@ -1384,6 +1509,7 @@ window.__exp = { THREE, scene, camera, controls, params, terrain, loadRealTerrai
 // The presentation launcher skips straight into presentation mode.
 const presentationLaunch = new URLSearchParams(window.location.search).get('presentation') === '1'
 if (presentationLaunch) presenter.setMode(true)
+else if (presenter.getMode() !== 'present') gpuStartupNotice = window.__showAppNotice?.(`GPU: ${gpuInfo.renderer}`, 6000) || null
 
 // Presentation mode stays local and keeps the procedural terrain generated at startup.
 if (!presentationLaunch && params.source === 'real') loadRealTerrain()
@@ -1398,11 +1524,6 @@ let hudUpdateElapsed = 0
 let lastRenderTimestamp = null
 let savedShadowMode = null
 let readoutVisible = false
-let perfFadeCpuMs = 0
-let perfShadowCpuMs = 0
-let perfShadowMapRenderCount = 0
-let perfBreakdownFrameCount = 0
-let perfBreakdownElapsed = 0
 
 function resetPerformanceBreakdown() {
   perfFadeCpuMs = 0
@@ -1508,7 +1629,9 @@ function updatePerformanceReadout(timestamp) {
   const fadeCpu = perfFadeCpuMs / breakdownFrames
   const shadowCpu = perfShadowCpuMs / breakdownFrames
   const shadowRate = perfShadowMapRenderCount / breakdownSeconds
-  readout.textContent = `FPS ${fps.toFixed(1)} · avg ${(total / count).toFixed(1)} ms · p95 ${p95.toFixed(1)} ms · worst ${worst.toFixed(1)} ms · >1.5× ${overTarget} · CPU/frame fade ${fadeCpu.toFixed(2)} ms, shadow ${shadowCpu.toFixed(2)} ms · shadow maps ${shadowRate.toFixed(1)}/s · GPU time not measured`
+  gpuDisplay.textureMemory = `${estimatePanelTextureMemoryMB().toFixed(1)} MB (estimate)`
+  gpuInfoControllers.textureMemory.updateDisplay()
+  readout.textContent = `FPS ${fps.toFixed(1)} · avg ${(total / count).toFixed(1)} ms · p95 ${p95.toFixed(1)} ms · worst ${worst.toFixed(1)} ms · >1.5× ${overTarget} · CPU/frame fade ${fadeCpu.toFixed(2)} ms, shadow ${shadowCpu.toFixed(2)} ms · shadow maps ${shadowRate.toFixed(1)}/s · GPU time not measured\nGPU: ${gpuInfo.renderer} · vendor ${gpuInfo.vendor} · max texture ${gpuInfo.maxTextureSize} · ${gpuInfo.webglVersion}\nPanel textures: ${gpuDisplay.textureMemory}`
   resetPerformanceBreakdown()
 }
 
@@ -1528,7 +1651,9 @@ async function copyPerformanceLog() {
   for (let i = 0; i < perfEventCount; i++) {
     const index = (firstEvent + i) % PERF_EVENT_CAPACITY
     if (perfEventTimes[index] >= cutoff) {
-      events.push({ timeMs: Number(perfEventTimes[index].toFixed(2)), event: PERF_EVENT_NAMES[perfEventTypes[index]] })
+      const event = { timeMs: Number(perfEventTimes[index].toFixed(2)), event: PERF_EVENT_NAMES[perfEventTypes[index]] }
+      if (perfEventDetails[index]) event.detail = perfEventDetails[index]
+      events.push(event)
     }
   }
   const json = JSON.stringify({ windowMs: 10000, detectedRefreshHz, chosenCap: detectedRefreshHz / refreshDivisor, frames, events })
@@ -1565,9 +1690,17 @@ window.addEventListener('keydown', (e) => {
 })
 
 function tick(timestamp) {
-  requestAnimationFrame(tick)
-  collectRefreshSample(timestamp)
-  rafCallbackCount++
+  try {
+    requestAnimationFrame(tick)
+  } catch (error) {
+    reportFrameStepError(0, error)
+  }
+  if (!frameStepFailed[0]) try {
+    collectRefreshSample(timestamp)
+    rafCallbackCount++
+  } catch (error) {
+    reportFrameStepError(0, error)
+  }
   if (refreshDivisor > 1 && rafCallbackCount % refreshDivisor !== 0) return
   const dt = lastRenderTimestamp === null ? 0 : Math.max(0, (timestamp - lastRenderTimestamp) / 1000)
   lastRenderTimestamp = timestamp
@@ -1577,9 +1710,16 @@ function tick(timestamp) {
     if (frameTimeMs > 50) recordPerfEvent(8, timestamp)
   }
   const t = timestamp / 1000
-  const presenting = panels.getMode() === 'present'
-  const staticShadowPresentation = presenter.getMode() === 'present'
+  let presenting = false
+  let staticShadowPresentation = false
+  if (!frameStepFailed[0]) try {
+    presenting = panels.getMode() === 'present'
+    staticShadowPresentation = presenter.getMode() === 'present'
+  } catch (error) {
+    reportFrameStepError(0, error)
+  }
 
+  if (!frameStepFailed[1]) try {
   if (staticShadowPresentation && savedShadowMode === null) {
     savedShadowMode = params.shadowMode
     sun.castShadow = savedShadowMode !== 'off'
@@ -1621,8 +1761,12 @@ function tick(timestamp) {
       placeSun()
     }
   }
+  } catch (error) {
+    reportFrameStepError(1, error)
+  }
 
   // cinematic tour: arc-length uniform speed + trapezoid profile + damped gimbal
+  if (!frameStepFailed[2]) try {
   if (introCamera.update(dt)) {
     // Intro and outro movements are independent of slide flight timing.
   } else if (tour.active) {
@@ -1748,9 +1892,13 @@ function tick(timestamp) {
       slideIdle.followActive = false
     }
   }
+  } catch (error) {
+    reportFrameStepError(2, error)
+  }
 
   // refresh camera matrices NOW so DOM projections match this frame's render
   // (otherwise labels are projected with last frame's matrices and lag behind)
+  if (!frameStepFailed[3]) try {
   camera.updateMatrixWorld()
   const activeSlideIndex = presenter.isOutro() ? -1 : presenter.getCurrentIndex()
   if (readoutEnabled) {
@@ -1762,14 +1910,23 @@ function tick(timestamp) {
   } else {
     panels.updateOcclusionFades(camera, activeSlideIndex, dt, params.slideFade !== 'off')
   }
+  } catch (error) {
+    reportFrameStepError(3, error)
+  }
 
-  if (!params.paused) {
+  if (!params.paused && !frameStepFailed[4]) try {
     if (hud3.group.visible && (hud3.platform.visible || hud3.hasPulses)) hud3.update(dt, t, params)
+  } catch (error) {
+    reportFrameStepError(4, error)
+  }
+  if (!params.paused && !frameStepFailed[5]) try {
     if (cone.group.visible) cone.update(dt, t, mouse, params)
+  } catch (error) {
+    reportFrameStepError(5, error)
   }
 
   // terrain scan ripple progress
-  if (scanStart >= 0) {
+  if (!frameStepFailed[6] && scanStart >= 0) try {
     const p = (performance.now() / 1000 - scanStart) / params.scanDuration
     if (p >= 1) {
       scanStart = -1
@@ -1777,8 +1934,11 @@ function tick(timestamp) {
     } else {
       terrain.mapUniforms.uScanT.value = p
     }
+  } catch (error) {
+    reportFrameStepError(6, error)
   }
 
+  if (!frameStepFailed[7]) try {
   const openingTitleFocus = presenter.getMode() === 'present' && (presenter.getCurrentIndex() === -1 || presenter.isOutro())
   if (params.autoFocus || openingTitleFocus) {
     if (slideIdle.active && !tween.active && !tour.active) {
@@ -1797,7 +1957,11 @@ function tick(timestamp) {
     }
   }
   dof.cocMaterial.worldFocusDistance = params.focusDistance
+  } catch (error) {
+    reportFrameStepError(7, error)
+  }
 
+  if (!frameStepFailed[8]) try {
   if (hud2.visible) {
     fps += (1 / Math.max(dt, 1e-4) - fps) * 0.05
     const sph = _cameraSpherical.setFromVector3(_cameraOffset.subVectors(camera.position, controls.target))
@@ -1821,30 +1985,59 @@ function tick(timestamp) {
   } else {
     hudUpdateElapsed = 0
   }
+  } catch (error) {
+    reportFrameStepError(8, error)
+  }
 
-  updateShadowFreezeForFrame()
-  composer.render(dt)
-  if (pendingSlideSync && !tween.active && !tour.active && !introCamera.active) schedulePendingSlideSync()
-  if (panels.hasPendingTextureRefresh && !tween.active && !tour.active && !introCamera.active) {
-    schedulePanelTextureFlush()
+  if (!frameStepFailed[13]) try {
+    updateShadowFreezeForFrame()
+  } catch (error) {
+    reportFrameStepError(13, error)
   }
-  const shouldShowReadout = readoutEnabled && !presenting
-  if (readoutVisible !== shouldShowReadout) {
-    readoutVisible = shouldShowReadout
-    readout.style.display = shouldShowReadout ? 'block' : 'none'
+  if (!frameStepFailed[9]) try {
+    composer.render(dt)
+  } catch (error) {
+    reportFrameStepError(9, error)
   }
-  if (shouldShowReadout) {
-    readoutUpdateElapsed += dt
-    if (readoutUpdateElapsed >= 0.25) {
-      readoutUpdateElapsed %= 0.25
-      updatePerformanceReadout(timestamp)
+  if (!frameStepFailed[10]) try {
+    if (pendingSlideSync && !tween.active && !tour.active && !introCamera.active) schedulePendingSlideSync()
+  } catch (error) {
+    reportFrameStepError(10, error)
+  }
+  if (!frameStepFailed[11]) try {
+    if (panels.hasPendingTextureRefresh && !tween.active && !tour.active && !introCamera.active) {
+      schedulePanelTextureFlush()
     }
+  } catch (error) {
+    reportFrameStepError(11, error)
+  }
+  if (!frameStepFailed[12]) try {
+    const shouldShowReadout = readoutEnabled && !presenting
+    if (readoutVisible !== shouldShowReadout) {
+      readoutVisible = shouldShowReadout
+      readout.style.display = shouldShowReadout ? 'block' : 'none'
+    }
+    if (shouldShowReadout) {
+      readoutUpdateElapsed += dt
+      if (readoutUpdateElapsed >= 0.25) {
+        readoutUpdateElapsed %= 0.25
+        updatePerformanceReadout(timestamp)
+      }
+    }
+  } catch (error) {
+    reportFrameStepError(12, error)
   }
 }
 
 async function warmRendererBeforeAnimation() {
+  assertTerrainReady()
+  await slideFontReady
   panels.prepareTextures()
   recordPerfEvent(6)
+  let warmupTimeoutId = 0
+  const warmupTimeout = new Promise((resolve, reject) => {
+    warmupTimeoutId = setTimeout(() => reject(new Error('Renderer warm-up did not finish within 15 seconds')), 15000)
+  })
   const initialPanelMode = panels.getMode()
   const originalVisibility = []
   scene.traverse((object) => {
@@ -1853,10 +2046,11 @@ async function warmRendererBeforeAnimation() {
   })
   try {
     panels.setMode('edit')
-    await renderer.compileAsync(scene, camera)
+    await Promise.race([renderer.compileAsync(scene, camera), warmupTimeout])
     panels.setMode('present')
-    await renderer.compileAsync(scene, camera)
+    await Promise.race([renderer.compileAsync(scene, camera), warmupTimeout])
   } finally {
+    clearTimeout(warmupTimeoutId)
     panels.setMode(initialPanelMode)
     for (let i = 0; i < originalVisibility.length; i++) {
       originalVisibility[i][0].visible = originalVisibility[i][1]
@@ -1876,6 +2070,7 @@ async function warmRendererBeforeAnimation() {
 
 warmRendererBeforeAnimation().catch((error) => {
   console.error('Renderer warm-up failed:', error)
+  window.__showAppError?.(error)
   requestAnimationFrame(tick)
 })
 

@@ -41,19 +41,19 @@ async function cacheTile(key, blob) {
   })
 }
 
-async function getTileBlob(zoom, x, y) {
+async function getTileBlob(zoom, x, y, signal) {
   const key = `${zoom}/${x}/${y}`
   const cached = await readCachedTile(key)
   if (cached) return cached
 
-  const response = await fetch(TILE_URL(zoom, x, y))
+  const response = await fetch(TILE_URL(zoom, x, y), { signal })
   if (!response.ok) throw new Error(`elevation tile ${key} → HTTP ${response.status}`)
   const blob = await response.blob()
   await cacheTile(key, blob)
   return blob
 }
 
-export async function loadDem({ lat, lon, zoom, tilesAcross = 3 }) {
+export async function loadDem({ lat, lon, zoom, tilesAcross = 3, signal }) {
   const n = 2 ** zoom
   const latRad = (lat * Math.PI) / 180
   const cx = Math.floor(((lon + 180) / 360) * n)
@@ -72,7 +72,7 @@ export async function loadDem({ lat, lon, zoom, tilesAcross = 3 }) {
       const ty = cy + dy
       if (ty < 0 || ty >= n) continue
       jobs.push(
-        getTileBlob(zoom, tx, ty)
+        getTileBlob(zoom, tx, ty, signal)
           .then((blob) => createImageBitmap(blob))
           .then((img) => {
             ctx.drawImage(img, (dx + half) * TILE_PX, (dy + half) * TILE_PX)

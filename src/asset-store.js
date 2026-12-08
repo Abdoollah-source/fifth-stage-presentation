@@ -99,6 +99,37 @@ export function loadImageAsset(assetId, onReady) {
   return promise
 }
 
+export async function getImageBlob(assetId) {
+  if (!assetId) return null
+  try {
+    const db = await openAssetDb()
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly')
+      const req = tx.objectStore(STORE_NAME).get(assetId)
+      req.onsuccess = () => resolve(req.result || null)
+      req.onerror = () => reject(req.error || new Error('Failed to read image'))
+    })
+  } catch {
+    return null
+  }
+}
+
+export async function restoreImageAsset(assetId, blob) {
+  if (!blob) throw new Error('Missing image blob')
+  const id = assetId || `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  const img = await decodeBlobToImage(blob)
+  imageCache.set(id, img)
+
+  const db = await openAssetDb()
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    tx.objectStore(STORE_NAME).put(blob, id)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error || new Error('Failed to store image'))
+  })
+  return id
+}
+
 export async function deleteImageAsset(assetId) {
   if (!assetId) return
   imageCache.delete(assetId)

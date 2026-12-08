@@ -4,6 +4,10 @@ import cinzelSemiBoldUrl from './fonts/Cinzel-SemiBold.ttf'
 let paperTextureTile = null
 let cinzelLoaded = false
 const pendingFontCallbacks = new Set()
+let resolveSlideFontReady
+export const slideFontReady = new Promise((resolve) => {
+  resolveSlideFontReady = resolve
+})
 
 if (typeof FontFace !== 'undefined' && typeof document !== 'undefined' && document.fonts) {
   const face = new FontFace('Cinzel', `url(${cinzelSemiBoldUrl})`, { weight: '600', style: 'normal' })
@@ -12,7 +16,10 @@ if (typeof FontFace !== 'undefined' && typeof document !== 'undefined' && docume
     cinzelLoaded = true
     for (const cb of pendingFontCallbacks) cb()
     pendingFontCallbacks.clear()
-  }).catch(() => {})
+    resolveSlideFontReady()
+  }).catch(() => resolveSlideFontReady())
+} else {
+  resolveSlideFontReady()
 }
 
 export const SLIDE_DEFAULTS = {
@@ -60,6 +67,42 @@ export const FONT_FAMILIES = {
   slab: '"Rockwell", "Courier New", Georgia, serif',
 }
 
+export const DEFAULT_TEXT_STYLE = {
+  fontFamily: 'sans',
+  fontSize: 0.04,
+  color: '#000000',
+  align: 'left',
+  bold: false,
+  italic: false,
+  underline: false,
+  lineHeight: 1.35,
+  opacity: 1,
+  outlineColor: '#ffffff',
+  outlineWidth: 0.032,
+  shadowEnabled: false,
+  shadowColor: '#000000',
+  shadowBlur: 12,
+}
+
+export const DEFAULT_SHAPE_STYLE = {
+  fillColor: '#17191b',
+  fillOpacity: 0.55,
+  strokeColor: '#ffffff',
+  strokeOpacity: 0.20,
+  strokeWidth: 2,
+  cornerRadius: 0.04,
+  arrowEnd: 'none',
+  opacity: 1,
+}
+
+export function resolveFontCss(fontFamily) {
+  if (typeof fontFamily !== 'string' || !fontFamily.trim()) return FONT_FAMILIES.sans
+  const trimmed = fontFamily.trim()
+  if (FONT_FAMILIES[trimmed]) return FONT_FAMILIES[trimmed]
+  const safe = trimmed.replace(/"/g, '\\"')
+  return `"${safe}", "Segoe UI", system-ui, sans-serif`
+}
+
 export const PADDING_RATIOS = {
   compact: { x: 0.055, y: 0.07 },
   normal: { x: 0.08, y: 0.10 },
@@ -91,7 +134,7 @@ export function resolveSlideStyle(entry) {
   return {
     layout: ['top', 'center', 'split', 'title-only'].includes(s.layout) ? s.layout : SLIDE_DEFAULTS.layout,
     padding: ['compact', 'normal', 'spacious'].includes(s.padding) ? s.padding : SLIDE_DEFAULTS.padding,
-    fontFamily: FONT_FAMILIES[s.fontFamily] ? s.fontFamily : SLIDE_DEFAULTS.fontFamily,
+    fontFamily: typeof s.fontFamily === 'string' && s.fontFamily.trim() ? s.fontFamily.trim() : SLIDE_DEFAULTS.fontFamily,
     align: ['left', 'center', 'right'].includes(s.align) ? s.align : SLIDE_DEFAULTS.align,
     titleSizeScale: Number.isFinite(s.titleSizeScale) ? Math.min(2.5, Math.max(0.5, s.titleSizeScale)) : SLIDE_DEFAULTS.titleSizeScale,
     bodySizeScale: Number.isFinite(s.bodySizeScale) ? Math.min(2.5, Math.max(0.5, s.bodySizeScale)) : SLIDE_DEFAULTS.bodySizeScale,
@@ -134,13 +177,16 @@ export function resolveElementStyle(entry, elementKey) {
   const defaultScale = isTitle ? slideStyle.titleSizeScale : slideStyle.bodySizeScale
 
   return {
-    fontFamily: FONT_FAMILIES[el.fontFamily] ? el.fontFamily : slideStyle.fontFamily,
+    fontFamily: typeof el.fontFamily === 'string' && el.fontFamily.trim() ? el.fontFamily.trim() : slideStyle.fontFamily,
     sizeScale: Number.isFinite(el.sizeScale) ? Math.min(2.5, Math.max(0.5, el.sizeScale)) : defaultScale,
     bold: el.bold !== undefined ? Boolean(el.bold) : isTitle,
     italic: Boolean(el.italic),
     underline: Boolean(el.underline),
     align: ['left', 'center', 'right'].includes(el.align) ? el.align : slideStyle.align,
     color: typeof el.color === 'string' && el.color.trim() ? el.color.trim() : defaultColor,
+    outlineColor: typeof el.outlineColor === 'string' && el.outlineColor.trim() ? el.outlineColor.trim() : '#ffffff',
+    outlineWidth: Number.isFinite(el.outlineWidth) ? Math.min(0.15, Math.max(0, el.outlineWidth)) : 0.032,
+    opacity: Number.isFinite(el.opacity) ? Math.min(1, Math.max(0, el.opacity)) : 1,
     gradientEnabled: Boolean(el.gradientEnabled),
     gradientColor2: typeof el.gradientColor2 === 'string' && el.gradientColor2.trim() ? el.gradientColor2.trim() : slideStyle.accentColor,
     gradientAngle: Number.isFinite(el.gradientAngle) ? el.gradientAngle : 90,
@@ -154,7 +200,7 @@ export function resolveElementStyle(entry, elementKey) {
 function buildCanvasFont(elStyle, sizePx, defaultWeight = '500') {
   const italicPart = elStyle.italic ? 'italic ' : ''
   const weightPart = elStyle.bold ? 'bold ' : `${defaultWeight} `
-  const stack = FONT_FAMILIES[elStyle.fontFamily] || FONT_FAMILIES.mono
+  const stack = resolveFontCss(elStyle.fontFamily)
   return `${italicPart}${weightPart}${sizePx}px ${stack}`
 }
 
@@ -332,33 +378,193 @@ function applyBackground(ctx, cw, ch, style, onImageReady, { preserveOpacity = f
   ctx.restore()
 }
 
+function parseHexWithAlpha(hex, opacity = 1) {
+  const alpha = Math.max(0, Math.min(1, Number(opacity)))
+  if (typeof hex !== 'string') return `rgba(23, 25, 27, ${alpha})`
+  const match = /^#?([\da-f]{3}|[\da-f]{6})$/i.exec(hex.trim())
+  if (!match) return hex
+  const raw = match[1]
+  const r = raw.length === 3 ? parseInt(raw[0] + raw[0], 16) : parseInt(raw.slice(0, 2), 16)
+  const g = raw.length === 3 ? parseInt(raw[1] + raw[1], 16) : parseInt(raw.slice(2, 4), 16)
+  const b = raw.length === 3 ? parseInt(raw[2] + raw[2], 16) : parseInt(raw.slice(4, 6), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+function drawArrowHead(ctx, fromX, fromY, toX, toY, size) {
+  const angle = Math.atan2(toY - fromY, toX - fromX)
+  const spread = Math.PI / 7
+  ctx.beginPath()
+  ctx.moveTo(toX, toY)
+  ctx.lineTo(toX - size * Math.cos(angle - spread), toY - size * Math.sin(angle - spread))
+  ctx.lineTo(toX - size * Math.cos(angle + spread), toY - size * Math.sin(angle + spread))
+  ctx.closePath()
+  ctx.fill()
+}
+
+function drawShapeElement(ctx, element, x, y, w, h, scaleFactor) {
+  const st = { ...DEFAULT_SHAPE_STYLE, ...(element.style || {}) }
+  const overallOpacity = Number.isFinite(st.opacity) ? Math.max(0, Math.min(1, st.opacity)) : 1
+  if (overallOpacity <= 0) return
+
+  const strokeWidthPx = Math.max(0, (Number(st.strokeWidth) || 0) * scaleFactor * (1152 / 1080))
+  const strokeOpacity = Number.isFinite(st.strokeOpacity) ? Math.max(0, Math.min(1, st.strokeOpacity)) : 0.2
+  const fillOpacity = Number.isFinite(st.fillOpacity) ? Math.max(0, Math.min(1, st.fillOpacity)) : 0.55
+
+  ctx.save()
+  ctx.globalAlpha = overallOpacity
+
+  if (element.type === 'line') {
+    const cw = ctx.canvas.width
+    const ch = ctx.canvas.height
+    const x1 = Number.isFinite(element.x1) ? element.x1 * cw : x
+    const y1 = Number.isFinite(element.y1) ? element.y1 * ch : y
+    const x2 = Number.isFinite(element.x2) ? element.x2 * cw : x + w
+    const y2 = Number.isFinite(element.y2) ? element.y2 * ch : y + h
+    const lineW = Math.max(1, strokeWidthPx || 2 * scaleFactor)
+    const strokeStyle = parseHexWithAlpha(st.strokeColor, strokeOpacity)
+
+    ctx.strokeStyle = strokeStyle
+    ctx.fillStyle = strokeStyle
+    ctx.lineWidth = lineW
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+
+    const arrowSize = Math.max(8 * scaleFactor, lineW * 3.2)
+    if (st.arrowEnd === 'end' || st.arrowEnd === 'both') {
+      drawArrowHead(ctx, x1, y1, x2, y2, arrowSize)
+    }
+    if (st.arrowEnd === 'both') {
+      drawArrowHead(ctx, x2, y2, x1, y1, arrowSize)
+    }
+    ctx.restore()
+    return
+  }
+
+  ctx.beginPath()
+  if (element.type === 'circle') {
+    ctx.ellipse(x + w / 2, y + h / 2, Math.max(1, w / 2), Math.max(1, h / 2), 0, 0, Math.PI * 2)
+  } else if (element.type === 'triangle') {
+    ctx.moveTo(x + w / 2, y)
+    ctx.lineTo(x + w, y + h)
+    ctx.lineTo(x, y + h)
+    ctx.closePath()
+  } else {
+    const maxR = Math.min(w, h) * 0.5
+    const radius = Math.max(0, Math.min(maxR, (Number(st.cornerRadius) || 0) * Math.min(w, h)))
+    ctx.roundRect(x, y, w, h, radius)
+  }
+
+  if (fillOpacity > 0) {
+    ctx.fillStyle = parseHexWithAlpha(st.fillColor, fillOpacity)
+    ctx.fill()
+  }
+  if (strokeWidthPx > 0 && strokeOpacity > 0) {
+    ctx.strokeStyle = parseHexWithAlpha(st.strokeColor, strokeOpacity)
+    ctx.lineWidth = strokeWidthPx
+    ctx.stroke()
+  }
+
+  ctx.restore()
+}
+
+function drawImageElement(ctx, element, x, y, w, h, scaleFactor, onImageReady) {
+  const st = element.style || {}
+  const opacity = Number.isFinite(st.opacity) ? Math.max(0, Math.min(1, st.opacity)) : 1
+  const radius = Math.max(0, Math.min(Math.min(w, h) * 0.5, (Number(st.cornerRadius) || 0) * Math.min(w, h)))
+  const strokeWidthPx = Math.max(0, (Number(st.strokeWidth) || 0) * scaleFactor * (1152 / 1080))
+  const img = getCachedImage(element.assetId)
+
+  ctx.save()
+  ctx.globalAlpha = opacity
+
+  if (img?.naturalWidth && img?.naturalHeight) {
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, radius)
+    ctx.clip()
+
+    if (element.fit === 'stretch') {
+      ctx.drawImage(img, x, y, w, h)
+    } else if (element.fit === 'cover') {
+      const fitScale = Math.max(w / img.naturalWidth, h / img.naturalHeight)
+      const drawW = img.naturalWidth * fitScale
+      const drawH = img.naturalHeight * fitScale
+      ctx.drawImage(img, x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH)
+    } else {
+      const fitScale = Math.min(w / img.naturalWidth, h / img.naturalHeight)
+      const drawW = img.naturalWidth * fitScale
+      const drawH = img.naturalHeight * fitScale
+      ctx.drawImage(img, x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH)
+    }
+  } else {
+    if (element.assetId && onImageReady) {
+      loadImageAsset(element.assetId, onImageReady)
+    }
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, radius)
+    ctx.fillStyle = 'rgba(23, 25, 27, 0.35)'
+    ctx.fill()
+    ctx.setLineDash([8 * scaleFactor, 6 * scaleFactor])
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)'
+    ctx.lineWidth = Math.max(1.5, 2 * scaleFactor)
+    ctx.stroke()
+    ctx.setLineDash([])
+    const labelSize = Math.max(12, Math.round(Math.min(w, h) * 0.12))
+    ctx.font = `500 ${labelSize}px "Segoe UI", system-ui, sans-serif`
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(element.assetId ? 'Missing image' : 'Image', x + w / 2, y + h / 2)
+  }
+
+  ctx.restore()
+
+  if (strokeWidthPx > 0) {
+    ctx.save()
+    ctx.globalAlpha = opacity
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, radius)
+    ctx.strokeStyle = st.strokeColor || 'rgba(255, 255, 255, 0.25)'
+    ctx.lineWidth = strokeWidthPx
+    ctx.stroke()
+    ctx.restore()
+  }
+}
+
 function drawFreeformElements(ctx, entry, cw, ch, scaleFactor, onImageReady, skipElement) {
   const regions = {}
   const style = resolveSlideStyle(entry)
   const contentBottom = style.bgAlphaEnabled ? ch * style.bgAlphaMidpoint : ch
   for (const element of entry.elements) {
     if (!element || typeof element.id !== 'string') continue
-    const x = Math.max(0, Math.min(1, Number(element.x) || 0)) * cw
-    const y = Math.max(0, Math.min(1, Number(element.y) || 0)) * ch
-    const w = Math.max(0.01, Math.min(1, Number(element.w) || 0.4)) * cw
-    const h = Math.max(0.01, Math.min(1, Number(element.h) || 0.12)) * ch
+    let x = Math.max(0, Math.min(1, Number(element.x) || 0)) * cw
+    let y = Math.max(0, Math.min(1, Number(element.y) || 0)) * ch
+    let w = Math.max(0.01, Math.min(1, Number(element.w) || 0.4)) * cw
+    let h = Math.max(0.01, Math.min(1, Number(element.h) || 0.12)) * ch
+
+    if (element.type === 'line' && Number.isFinite(element.x1) && Number.isFinite(element.y1) && Number.isFinite(element.x2) && Number.isFinite(element.y2)) {
+      const minX = Math.min(element.x1, element.x2)
+      const minY = Math.min(element.y1, element.y2)
+      const spanW = Math.max(0.01, Math.abs(element.x2 - element.x1))
+      const spanH = Math.max(0.01, Math.abs(element.y2 - element.y1))
+      x = minX * cw
+      y = minY * ch
+      w = spanW * cw
+      h = spanH * ch
+    }
+
     regions[element.id] = { x: x / cw, y: y / ch, w: w / cw, h: h / ch }
     if (element.legacy || skipElement === element.id) continue
 
     if (element.type === 'image') {
-      const img = getCachedImage(element.assetId)
-      if (img?.naturalWidth && img?.naturalHeight) {
-        if (element.fit === 'stretch') {
-          ctx.drawImage(img, x, y, w, h)
-        } else {
-          const fitScale = Math.min(w / img.naturalWidth, h / img.naturalHeight)
-          const drawW = img.naturalWidth * fitScale
-          const drawH = img.naturalHeight * fitScale
-          ctx.drawImage(img, x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH)
-        }
-      } else if (element.assetId && onImageReady) {
-        loadImageAsset(element.assetId, onImageReady)
-      }
+      drawImageElement(ctx, element, x, y, w, h, scaleFactor, onImageReady)
+      continue
+    }
+
+    if (element.type === 'rect' || element.type === 'circle' || element.type === 'triangle' || element.type === 'line') {
+      drawShapeElement(ctx, element, x, y, w, h, scaleFactor)
       continue
     }
 
@@ -369,24 +575,29 @@ function drawFreeformElements(ctx, entry, cw, ch, scaleFactor, onImageReady, ski
       ? element.type
       : element.type === 'bullets' ? 'bullets' : 'body'
     const resolved = resolveElementStyle(entry, kind)
-    const style = { ...resolved, ...(element.style || {}) }
-    const fontSize = Math.max(12, ch * (element.type === 'title' ? 0.068 : element.type === 'subtitle' ? 0.044 : 0.04) * (Number(style.sizeScale) || 1))
-    const lineHeight = fontSize * 1.35
+    const elStyle = { ...resolved, ...(element.style || {}) }
+    const defaultFactor = element.type === 'title' ? 0.068 : element.type === 'subtitle' ? 0.044 : 0.04
+    const fontSize = Number.isFinite(elStyle.fontSize) && elStyle.fontSize > 0
+      ? Math.max(10, ch * elStyle.fontSize)
+      : Math.max(12, ch * defaultFactor * (Number(elStyle.sizeScale) || 1))
+    const lineHeightMult = Number.isFinite(elStyle.lineHeight) && elStyle.lineHeight > 0 ? elStyle.lineHeight : 1.35
+    const lineHeight = fontSize * lineHeightMult
     const text = element.type === 'bullets'
       ? (Array.isArray(element.items) ? element.items.map((item) => `• ${item}`).join('\n') : '')
       : String(element.text || '')
-    const lines = wrapText(ctx, text, w, buildCanvasFont(style, fontSize, element.type === 'title' ? 'bold' : '500'))
+    const lines = wrapText(ctx, text, w, buildCanvasFont(elStyle, fontSize, element.type === 'title' ? 'bold' : '500'))
     ctx.save()
+    ctx.globalAlpha = Number.isFinite(elStyle.opacity) ? Math.max(0, Math.min(1, elStyle.opacity)) : 1
     ctx.beginPath()
     ctx.rect(x, y, w, textHeight)
     ctx.clip()
-    ctx.font = buildCanvasFont(style, fontSize, element.type === 'title' ? 'bold' : '500')
-    const align = ['left', 'center', 'right'].includes(style.align) ? style.align : 'left'
+    ctx.font = buildCanvasFont(elStyle, fontSize, element.type === 'title' ? 'bold' : '500')
+    const align = ['left', 'center', 'right'].includes(elStyle.align) ? elStyle.align : 'left'
     const anchorX = getAlignX(align, x, w)
     let lineY = y + fontSize
     for (const line of lines) {
       if (lineY > y + textHeight) break
-      drawStyledTextLine(ctx, line, anchorX, lineY, align, fontSize, style, scaleFactor)
+      drawStyledTextLine(ctx, line, anchorX, lineY, align, fontSize, elStyle, scaleFactor)
       lineY += lineHeight
     }
     ctx.restore()
@@ -427,14 +638,17 @@ function drawStyledTextLine(ctx, text, anchorX, y, align, fontSize, elStyle, sca
     ctx.fillStyle = elStyle.color
   }
 
-  ctx.save()
-  ctx.shadowColor = 'transparent'
-  ctx.lineJoin = 'round'
-  ctx.miterLimit = 2
-  ctx.strokeStyle = '#ffffff'
-  ctx.lineWidth = Math.max(1.2, fontSize * 0.032)
-  ctx.strokeText(text, anchorX, y)
-  ctx.restore()
+  const outlineRatio = Number.isFinite(elStyle.outlineWidth) ? elStyle.outlineWidth : 0.032
+  if (outlineRatio > 0) {
+    ctx.save()
+    ctx.shadowColor = 'transparent'
+    ctx.lineJoin = 'round'
+    ctx.miterLimit = 2
+    ctx.strokeStyle = elStyle.outlineColor || '#ffffff'
+    ctx.lineWidth = Math.max(1.2, fontSize * outlineRatio)
+    ctx.strokeText(text, anchorX, y)
+    ctx.restore()
+  }
 
   ctx.fillText(text, anchorX, y)
 

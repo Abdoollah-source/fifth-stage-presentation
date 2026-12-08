@@ -14,13 +14,13 @@ if errorlevel 1 (
 )
 
 if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" (
-  start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" --kiosk "http://127.0.0.1:5173/?presentation=1" --edge-kiosk-type=fullscreen
+  start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" --start-fullscreen "http://127.0.0.1:5173/?presentation=1"
 ) else if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" (
-  start "" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" --kiosk "http://127.0.0.1:5173/?presentation=1" --edge-kiosk-type=fullscreen
+  start "" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" --start-fullscreen "http://127.0.0.1:5173/?presentation=1"
 ) else if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" (
-  start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" --kiosk "http://127.0.0.1:5173/?presentation=1"
+  start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" --start-fullscreen "http://127.0.0.1:5173/?presentation=1"
 ) else if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" (
-  start "" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" --kiosk "http://127.0.0.1:5173/?presentation=1"
+  start "" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" --start-fullscreen "http://127.0.0.1:5173/?presentation=1"
 ) else (
   echo Microsoft Edge or Google Chrome is required for full-screen presentation mode.
   pause

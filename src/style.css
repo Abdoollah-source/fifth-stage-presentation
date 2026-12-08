@@ -266,4 +266,7 @@ body {
   background: rgba(18, 18, 18, 0.78);
   font: 11px/1.4 'SF Mono', ui-monospace, monospace;
   pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: min(92vw, 980px);
 }

@@ -109,7 +109,9 @@ function createPanelNumberTexture(number, w, h, { renderer, onTextureUpload } = 
   ctx.fillText(String(number), cw / 2, ch / 2)
 
   const texture = new THREE.CanvasTexture(canvas)
-  if (onTextureUpload) texture.onUpdate = onTextureUpload
+  if (onTextureUpload) {
+    texture.onUpdate = () => onTextureUpload(`slide ${String(number).padStart(2, '0')} edit-number ${cw}x${ch}`)
+  }
   texture.colorSpace = THREE.SRGBColorSpace
   texture.generateMipmaps = true
   texture.minFilter = THREE.LinearMipmapLinearFilter
@@ -137,7 +139,9 @@ function createCornerNumberTexture(number, { renderer, onTextureUpload } = {}) {
   ctx.fillText(numText, 61, 65)
 
   const texture = new THREE.CanvasTexture(canvas)
-  if (onTextureUpload) texture.onUpdate = onTextureUpload
+  if (onTextureUpload) {
+    texture.onUpdate = () => onTextureUpload(`slide ${String(number).padStart(2, '0')} corner-number 256x128`)
+  }
   texture.colorSpace = THREE.SRGBColorSpace
   texture.generateMipmaps = true
   texture.minFilter = THREE.LinearMipmapLinearFilter
@@ -154,13 +158,17 @@ function layoutCornerNumber(mesh, entry) {
     entry.h * 0.5 - entry.h * 0.06 - height * 0.5, 0.025)
 }
 
-function createSlideTextTexture(entry, w, h, { sharpness = 1.0, renderer, paperOnly = false, backgroundOnly = false, contentOnly = false, transmissionOnly = false, onTextureUpload = null } = {}) {
+function createSlideTextTexture(entry, w, h, { sharpness = 1.0, renderer, paperOnly = false, backgroundOnly = false, contentOnly = false, transmissionOnly = false, onTextureUpload = null, onTextureRefresh = null } = {}) {
   // Use at least 2048 pixels on the long side as required
   const baseDim = paperOnly ? 1024 : 2048
   const longSideTarget = Math.max(baseDim, Math.round(baseDim * (sharpness || 1.0)))
   const canvas = document.createElement('canvas')
   const texture = new THREE.CanvasTexture(canvas)
-  if (onTextureUpload) texture.onUpdate = onTextureUpload
+  const slideLabel = `slide ${String(entry.n).padStart(2, '0')}`
+  const textureKind = transmissionOnly ? 'transmission' : paperOnly ? 'paper tint' : backgroundOnly ? 'background' : contentOnly ? 'content text' : 'full slide'
+  if (onTextureUpload) {
+    texture.onUpdate = () => onTextureUpload(`${slideLabel} ${textureKind} ${canvas.width}x${canvas.height}`)
+  }
   texture.colorSpace = transmissionOnly ? THREE.NoColorSpace : THREE.SRGBColorSpace
   texture.generateMipmaps = true
   texture.minFilter = THREE.LinearMipmapLinearFilter
@@ -175,6 +183,7 @@ function createSlideTextTexture(entry, w, h, { sharpness = 1.0, renderer, paperO
     contentOnly,
     transmissionOnly,
     onImageReady: () => {
+      onTextureRefresh?.(`${slideLabel} ${textureKind} canvas redraw`)
       renderSlideToCanvas(canvas, entry, w, h, { longSideTarget, paperOnly, backgroundOnly, contentOnly, transmissionOnly })
       texture.needsUpdate = true
     },
@@ -195,6 +204,7 @@ export function createSlidePanels({
   initialSharpness = 1.0,
   onSlidesChange = () => {},
   onTextureUpload = null,
+  onTextureRefresh = null,
   isCameraMoving = () => false,
 }) {
   const group = new THREE.Group()
@@ -280,13 +290,13 @@ export function createSlidePanels({
     let layers = glassLayerCache.get(cacheKey)
     if (!layers) {
       layers = {
-        tint: createSlideTextTexture(entry, w, h, { sharpness: 2, renderer, paperOnly: true, onTextureUpload }),
+        tint: createSlideTextTexture(entry, w, h, { sharpness: 2, renderer, paperOnly: true, onTextureUpload, onTextureRefresh }),
       }
       glassLayerCache.set(cacheKey, layers)
     }
     if (!blankContentTexture) {
       blankContentTexture = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat)
-      if (onTextureUpload) blankContentTexture.onUpdate = onTextureUpload
+      if (onTextureUpload) blankContentTexture.onUpdate = () => onTextureUpload('shared blank content 1x1')
       blankContentTexture.needsUpdate = true
     }
     const hasContent = Boolean(entry.title || entry.subtitle || entry.body)
@@ -295,7 +305,7 @@ export function createSlidePanels({
     return {
       ...layers,
       content: hasContent
-        ? createSlideTextTexture(entry, w, h, { sharpness: currentSharpness, renderer, contentOnly: true, onTextureUpload })
+        ? createSlideTextTexture(entry, w, h, { sharpness: currentSharpness, renderer, contentOnly: true, onTextureUpload, onTextureRefresh })
         : blankContentTexture,
     }
   }

@@ -12,6 +12,7 @@ export function initPresenter({
   getHud3,
   onStartIntro = () => {},
   onStartOutro = () => {},
+  onReturnToIntro = () => {},
   onModeSwitch = () => {},
   onCancelCameraMotion = () => {},
 }) {
@@ -52,6 +53,10 @@ export function initPresenter({
     }
     if (currentSlide > 0) {
       goToSlide(currentSlide - 1)
+    } else if (currentSlide === 0) {
+      currentSlide = -1
+      afterPresentation = false
+      onReturnToIntro()
     }
   }
 

@@ -14,65 +14,77 @@ import {
   cloneSlideData,
   createNewSlideEntry,
   applyPresentationBackgroundStyle,
+  migrateSlidesToV2,
+  migrateSlideToElements,
+  saveRecoverySnapshot,
+  loadRecoverySnapshot,
+  applyStyleToAllSlides,
+  exportDeckBundle,
+  importDeckBundle,
 } from './slide-store.js'
 import { saveImageAsset, deleteImageAsset } from './asset-store.js'
+import { discoverLocalFonts, getCachedLocalFonts } from './system-fonts.js'
 import {
   renderSlideToCanvas,
   resolveSlideStyle,
   resolveElementStyle,
+  resolveFontCss,
+  DEFAULT_TEXT_STYLE,
+  DEFAULT_SHAPE_STYLE,
   SLIDE_DEFAULTS,
-  FONT_FAMILIES,
   PADDING_RATIOS,
 } from './slide-renderer.js'
 
 const THEME_PRESETS = [
   {
+    name: 'Frosted Dark',
+    style: {
+      bgType: 'linear',
+      bgColor: '#1F1C1A',
+      bgColor2: '#171513',
+      bgAngle: 180,
+      bgAlphaEnabled: true,
+      bgAlphaAngle: 180,
+      bgAlphaMidpoint: 0.85,
+      bgAlphaStartOpacity: 0.78,
+      bgAlphaMidOpacity: 0.78,
+      bgAlphaEndOpacity: 0.55,
+      paperGrain: false,
+      contourLines: true,
+    },
+  },
+  {
     name: 'Warm Paper',
     style: {
       bgType: 'solid',
       bgColor: '#dcccae',
-      titleColor: '#33291f',
-      bodyColor: '#42372b',
-      accentColor: '#ff4d00',
+      bgAlphaEnabled: false,
       paperGrain: true,
+      contourLines: false,
     },
   },
   {
-    name: 'Obsidian Dark',
+    name: 'Obsidian',
     style: {
       bgType: 'linear',
       bgColor: '#16191f',
       bgColor2: '#232933',
       bgAngle: 145,
-      titleColor: '#f5f4f0',
-      bodyColor: '#c9ced6',
-      accentColor: '#ff5c1a',
+      bgAlphaEnabled: false,
       paperGrain: false,
+      contourLines: false,
     },
   },
   {
-    name: 'Midnight Gradient',
+    name: 'Midnight',
     style: {
       bgType: 'linear',
       bgColor: '#0f172a',
       bgColor2: '#1e3a5f',
       bgAngle: 135,
-      titleColor: '#f8fafc',
-      bodyColor: '#cbd5e1',
-      accentColor: '#38bdf8',
+      bgAlphaEnabled: false,
       paperGrain: false,
-    },
-  },
-  {
-    name: 'Monolith Ember',
-    style: {
-      bgType: 'radial',
-      bgColor: '#2d1c16',
-      bgColor2: '#120d0c',
-      titleColor: '#fff4ec',
-      bodyColor: '#e2c8ba',
-      accentColor: '#ff6b2b',
-      paperGrain: true,
+      contourLines: false,
     },
   },
   {
@@ -82,10 +94,9 @@ const THEME_PRESETS = [
       bgColor: '#172620',
       bgColor2: '#263d33',
       bgAngle: 160,
-      titleColor: '#f0f7f4',
-      bodyColor: '#c4dbd1',
-      accentColor: '#6ee7b7',
+      bgAlphaEnabled: false,
       paperGrain: false,
+      contourLines: false,
     },
   },
   {
@@ -93,21 +104,28 @@ const THEME_PRESETS = [
     style: {
       bgType: 'solid',
       bgColor: '#f5f3ee',
-      titleColor: '#18181b',
-      bodyColor: '#3f3f46',
-      accentColor: '#2563eb',
+      bgAlphaEnabled: false,
       paperGrain: false,
+      contourLines: false,
     },
   },
 ]
 
-const ELEMENT_LABELS = {
-  title: 'Title',
-  subtitle: 'Subtitle',
-  body: 'Body Text',
+const OBJECT_LABELS = {
+  text: 'Text Box',
+  title: 'Text Box',
+  subtitle: 'Text Box',
+  body: 'Text Box',
   bullets: 'Bullet List',
-  background: 'Slide Background',
+  rect: 'Rectangle',
+  circle: 'Circle',
+  triangle: 'Triangle',
+  line: 'Line',
+  image: 'Image',
 }
+
+const TEXT_TYPES = new Set(['text', 'title', 'subtitle', 'body', 'bullets'])
+const SHAPE_TYPES = new Set(['rect', 'circle', 'triangle', 'line'])
 
 export function initSlideEditor() {
   document.title = 'MONOLITH — Slide Studio'
@@ -129,18 +147,46 @@ export function initSlideEditor() {
     saveSlidesToStorage(slides, { slideBackgroundRevision: SLIDE_BACKGROUND_REVISION })
   }
 
+  const recoveryCandidate = loadRecoverySnapshot()
+  let migrationBackupAt = Number(stored?.slideMigrationBackupAt) || 0
+  let recoveryAvailable = recoveryCandidate && (
+    recoveryCandidate.savedAt > (Number(stored?.slideSavedAt) || 0)
+    || migrationBackupAt === recoveryCandidate.savedAt
+  )
+    ? recoveryCandidate
+    : null
+  let migrationBackupFailed = false
+  let migrationSaveFailed = false
+  const slidesBeforeV2Migration = slides.map(cloneSlideData)
+  if (stored?.slideSchemaMigrationDisabled !== true && migrateSlidesToV2(slides)) {
+    const backupResult = saveRecoverySnapshot(slidesBeforeV2Migration)
+    const migrationBackup = backupResult.ok ? loadRecoverySnapshot() : null
+    migrationBackupFailed = !migrationBackup
+    if (migrationBackup) {
+      recoveryAvailable = migrationBackup
+      migrationBackupAt = migrationBackup.savedAt
+      const saveResult = saveSlidesToStorage(slides, {
+        slideSavedAt: Date.now(),
+        slideMigrationBackupAt: migrationBackup.savedAt,
+      })
+      migrationSaveFailed = !saveResult.ok
+    } else {
+      slides.splice(0, slides.length, ...slidesBeforeV2Migration.map(cloneSlideData))
+    }
+  }
+
   let selectedIndex = slides.length > 0 ? 0 : -1
   const urlSlide = Number(new URLSearchParams(window.location.search).get('slide'))
   if (Number.isInteger(urlSlide) && urlSlide >= 1 && urlSlide <= slides.length) {
     selectedIndex = urlSlide - 1
   }
 
-  let activeTab = 'home'
-  let activeElement = 'title' // 'title' | 'subtitle' | 'body' | 'bullets' | 'background'
-  let inlineEditingKey = null
-  let lastRegions = { title: null, subtitle: null, body: null, bullets: null }
+  let inlineEditingId = null
   let selectedObjectId = null
   let dragState = null
+  let insertMode = null
+  let replaceImageTargetId = null
+  let hasUnsavedChanges = false
 
   const undoStack = []
   const redoStack = []
@@ -149,6 +195,7 @@ export function initSlideEditor() {
     return {
       slides: slides.map(cloneSlideData),
       selectedIndex,
+      selectedObjectId,
     }
   }
 
@@ -166,214 +213,63 @@ export function initSlideEditor() {
       <div class="se-topbar-left">
         <div class="se-brand">
           <span class="se-brand-sq"></span>
-          <span>MONOLITH // SLIDE STUDIO</span>
+          <span>MONOLITH // STUDIO</span>
         </div>
         <button type="button" class="se-btn" id="se-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
         <button type="button" class="se-btn" id="se-redo" title="Redo (Ctrl+Y)">↷ Redo</button>
       </div>
+
       <div class="se-topbar-center">
         <button type="button" class="se-btn" id="se-prev" title="Previous slide">← Prev</button>
         <div class="se-slide-counter" id="se-counter">Slide 0 / 0</div>
         <button type="button" class="se-btn" id="se-next" title="Next slide">Next →</button>
       </div>
+
       <div class="se-topbar-right">
-        <span class="se-status" id="se-status">Saved automatically</span>
-        <button type="button" class="se-btn" id="se-import-btn" title="Import slides.json">Import</button>
+        <span class="se-status is-saved" id="se-status">Saved</span>
+        <button type="button" class="se-btn se-btn-primary" id="se-save" title="Save &amp; create recovery point (Ctrl+S)">Save</button>
+        <button type="button" class="se-btn" id="se-recover" title="Restore the last recovery point" hidden>Recover saved work</button>
+        <button type="button" class="se-btn" id="se-import-btn" title="Open a portable deck backup">Open Backup</button>
         <input type="file" id="se-import-file" accept=".json,application/json" hidden />
-        <button type="button" class="se-btn" id="se-export-btn" title="Download slides.json">Export</button>
+        <button type="button" class="se-btn" id="se-export-btn" title="Download a portable deck backup with images">Backup</button>
         <a class="se-btn" href="./" target="_blank" rel="noopener">Dev Mode ↗</a>
-        <a class="se-btn se-btn-primary" href="./?presentation=1" target="_blank" rel="noopener">Present ↗</a>
+        <a class="se-btn" href="./?presentation=1" target="_blank" rel="noopener">Present ↗</a>
       </div>
     </header>
 
-    <section class="se-ribbon">
-      <div class="se-ribbon-tabs">
-        <button type="button" class="se-ribbon-tab is-active" data-tab="home">Home</button>
-        <button type="button" class="se-ribbon-tab" data-tab="background">Background &amp; Images</button>
-        <button type="button" class="se-ribbon-tab" data-tab="themes">Themes &amp; Effects</button>
-        <span class="se-ribbon-target-pill" id="se-target-pill">Editing: Title</span>
-      </div>
-
-      <!-- HOME TAB -->
-      <div class="se-ribbon-body" data-panel="home">
-        <div class="se-ribbon-group">
-          <div class="se-ribbon-controls">
-            <div class="se-ribbon-row">
-              <button type="button" class="se-btn se-btn-primary" id="se-add">+ New</button>
-              <button type="button" class="se-btn" id="se-dup">Duplicate</button>
-              <button type="button" class="se-btn" id="se-up" title="Move slide earlier">↑</button>
-              <button type="button" class="se-btn" id="se-down" title="Move slide later">↓</button>
-              <button type="button" class="se-btn se-btn-danger" id="se-del">Delete</button>
-            </div>
-            <div class="se-ribbon-row">
-              <span class="se-mini-label">Layout</span>
-              <select class="se-select" id="se-layout">
-                <option value="top">Top-Aligned</option>
-                <option value="center">Centered</option>
-                <option value="split">Two-Column Split</option>
-                <option value="title-only">Title Only</option>
-              </select>
-              <select class="se-select" id="se-padding" title="Slide margins">
-                <option value="compact">Compact</option>
-                <option value="normal">Normal Margins</option>
-                <option value="spacious">Spacious</option>
-              </select>
-            </div>
-          </div>
-          <div class="se-ribbon-label">Slides &amp; Layout</div>
-        </div>
-
-        <div class="se-ribbon-group">
-          <div class="se-ribbon-controls">
-            <div class="se-ribbon-row">
-              <select class="se-select" id="se-el-font" title="Font family">
-                <option value="cinzel">Cinzel</option>
-                <option value="mono">SF Mono</option>
-                <option value="sans">Inter / Sans</option>
-                <option value="serif">Georgia Serif</option>
-                <option value="display">Trebuchet Display</option>
-                <option value="slab">Rockwell Slab</option>
-              </select>
-              <button type="button" class="se-btn" id="se-size-dec" title="Decrease font size">A-</button>
-              <input type="range" class="se-range-sm" id="se-el-size" min="0.5" max="2.5" step="0.05" title="Font size scale" />
-              <button type="button" class="se-btn" id="se-size-inc" title="Increase font size">A+</button>
-              <span class="se-mini-label" id="se-el-size-val">1.00×</span>
-            </div>
-            <div class="se-ribbon-row">
-              <button type="button" class="se-btn" id="se-el-bold" title="Bold"><b>B</b></button>
-              <button type="button" class="se-btn" id="se-el-italic" title="Italic"><i>I</i></button>
-              <button type="button" class="se-btn" id="se-el-underline" title="Underline"><u>U</u></button>
-              <span class="se-mini-label">Color</span>
-              <input type="color" class="se-color-btn" id="se-el-color" title="Text color" />
-              <button type="button" class="se-btn" id="se-el-grad-toggle" title="Toggle text color gradient">Gradient</button>
-              <input type="color" class="se-color-btn" id="se-el-grad-color2" title="Gradient end color" />
-              <button type="button" class="se-btn" id="se-el-shadow-toggle" title="Toggle text drop shadow">Shadow</button>
-              <input type="color" class="se-color-btn" id="se-el-shadow-color" title="Shadow color" />
-            </div>
-          </div>
-          <div class="se-ribbon-label">Font &amp; Text Effects</div>
-        </div>
-
-        <div class="se-ribbon-group">
-          <div class="se-ribbon-controls">
-            <div class="se-ribbon-row">
-              <button type="button" class="se-btn" data-el-align="left" title="Align Left">◧ Left</button>
-              <button type="button" class="se-btn" data-el-align="center" title="Align Center">◫ Center</button>
-              <button type="button" class="se-btn" data-el-align="right" title="Align Right">◨ Right</button>
-            </div>
-            <div class="se-ribbon-row">
-              <button type="button" class="se-btn" id="se-divider-toggle" title="Show accent divider line">Accent Line</button>
-              <input type="color" class="se-color-btn" id="se-accent-color" title="Accent color" />
-              <button type="button" class="se-btn" id="se-edit-active-text" title="Edit selected text in-place on the slide">✎ Edit In-Place</button>
-            </div>
-          </div>
-          <div class="se-ribbon-label">Paragraph &amp; Accent</div>
-        </div>
-      </div>
-
-      <!-- BACKGROUND & IMAGES TAB -->
-      <div class="se-ribbon-body" data-panel="background" hidden>
-        <div class="se-ribbon-group">
-          <div class="se-ribbon-controls">
-            <div class="se-ribbon-row">
-              <select class="se-select" id="se-bg-type">
-                <option value="solid">Solid Color</option>
-                <option value="linear">Linear Gradient</option>
-                <option value="radial">Radial Gradient</option>
-              </select>
-              <label class="se-control-label">Base <input type="color" class="se-color-btn" id="se-bg-color" title="Base background color" /></label>
-              <label class="se-control-label">Blend <input type="color" class="se-color-btn" id="se-bg-color2" title="Gradient blend color" /></label>
-            </div>
-            <div class="se-ribbon-row">
-              <span class="se-mini-label">Angle</span>
-              <input type="range" class="se-range-sm" id="se-bg-angle" min="0" max="360" step="5" />
-              <span class="se-mini-label" id="se-bg-angle-val">135°</span>
-              <button type="button" class="se-btn" id="se-paper-grain">Paper Grain</button>
-            </div>
-          </div>
-          <div class="se-ribbon-label">Background Fill</div>
-        </div>
-
-        <div class="se-ribbon-group se-fade-group">
-          <div class="se-ribbon-controls">
-            <div class="se-ribbon-row">
-              <button type="button" class="se-btn" id="se-bg-fade-toggle">Transparency Fade</button>
-              <label class="se-control-label">Tint <input type="color" class="se-color-btn" id="se-bg-fade-color" title="Fade tint" /></label>
-              <span class="se-mini-label">Angle</span>
-              <input type="range" class="se-range-sm" id="se-bg-fade-angle" min="0" max="360" step="5" />
-              <span class="se-mini-label" id="se-bg-fade-angle-val">90°</span>
-            </div>
-            <div class="se-ribbon-row">
-              <span class="se-mini-label">Start opacity</span>
-              <input type="range" class="se-range-sm" id="se-bg-fade-start" min="0" max="1" step="0.01" />
-              <span class="se-mini-label se-value-label" id="se-bg-fade-start-val">0%</span>
-              <span class="se-mini-label">End opacity</span>
-              <input type="range" class="se-range-sm" id="se-bg-fade-end" min="0" max="1" step="0.01" />
-              <span class="se-mini-label se-value-label" id="se-bg-fade-end-val">22%</span>
-            </div>
-          </div>
-          <div class="se-ribbon-label">Directional Transparency Gradient</div>
-        </div>
-
-        <div class="se-ribbon-group">
-          <div class="se-ribbon-controls">
-            <div class="se-ribbon-row">
-              <button type="button" class="se-btn se-btn-primary" id="se-bg-img-upload">Upload Image…</button>
-              <input type="file" id="se-bg-img-file" accept="image/png,image/jpeg,image/webp" hidden />
-              <select class="se-select" id="se-bg-img-fit" title="Image fit mode">
-                <option value="cover">Cover</option>
-                <option value="contain">Contain</option>
-                <option value="stretch">Stretch</option>
-              </select>
-              <button type="button" class="se-btn se-btn-danger" id="se-bg-img-remove">Remove</button>
-            </div>
-            <div class="se-ribbon-row">
-              <span class="se-mini-label">Img Opacity</span>
-              <input type="range" class="se-range-sm" id="se-bg-img-opacity" min="0.1" max="1" step="0.05" />
-              <span class="se-mini-label">Dim</span>
-              <input type="range" class="se-range-sm" id="se-bg-overlay-opacity" min="0" max="0.85" step="0.05" />
-              <input type="color" class="se-color-btn" id="se-bg-overlay-color" title="Overlay tint color" />
-            </div>
-          </div>
-          <div class="se-ribbon-label">Background Image &amp; Overlay</div>
-        </div>
-      </div>
-
-      <!-- THEMES & EFFECTS TAB -->
-      <div class="se-ribbon-body" data-panel="themes" hidden>
-        <div class="se-ribbon-group">
-          <div class="se-ribbon-controls">
-            <div class="se-ribbon-row" id="se-preset-row"></div>
-          </div>
-          <div class="se-ribbon-label">One-Click Slide Themes</div>
-        </div>
-
-        <div class="se-ribbon-group">
-          <div class="se-ribbon-controls">
-            <div class="se-ribbon-row">
-              <span class="se-mini-label">Shadow Blur</span>
-              <input type="range" class="se-range-sm" id="se-el-shadow-blur" min="0" max="40" step="2" />
-              <span class="se-mini-label" id="se-el-shadow-blur-val">12px</span>
-            </div>
-            <div class="se-ribbon-row">
-              <button type="button" class="se-btn" id="se-reset-style">Reset Slide Style</button>
-            </div>
-          </div>
-          <div class="se-ribbon-label">Shadow Tuning &amp; Reset</div>
-        </div>
-      </div>
-    </section>
-
     <div class="se-main">
+      <!-- LEFT: SLIDE LIST -->
       <aside class="se-sidebar-left">
         <div class="se-pane-head">
           <span>Slides</span>
           <span id="se-total-count">0</span>
         </div>
+        <div class="se-deck-actions">
+          <button type="button" class="se-btn se-btn-primary se-btn-sm" id="se-add">+ New</button>
+          <button type="button" class="se-btn se-btn-sm" id="se-dup" title="Duplicate slide">Dup</button>
+          <button type="button" class="se-btn se-btn-sm" id="se-up" title="Move slide earlier">↑</button>
+          <button type="button" class="se-btn se-btn-sm" id="se-down" title="Move slide later">↓</button>
+          <button type="button" class="se-btn se-btn-sm se-btn-danger" id="se-del" title="Delete slide">Del</button>
+        </div>
         <div class="se-slide-list" id="se-slide-list"></div>
       </aside>
 
+      <!-- CENTER: INSERT BAR + PAPER CANVAS -->
       <main class="se-stage">
+        <div class="se-insert-bar" role="toolbar" aria-label="Insert tools">
+          <button type="button" class="se-btn se-tool-btn is-active" data-tool="select" title="Select &amp; move objects (Esc)">Select</button>
+          <span class="se-bar-sep"></span>
+          <button type="button" class="se-btn se-tool-btn" data-tool="text" title="Click or drag on the slide to add text">Text</button>
+          <button type="button" class="se-btn" id="se-add-image" title="Insert an image from your computer">Image</button>
+          <button type="button" class="se-btn se-tool-btn" data-tool="rect" title="Draw a rectangle">Rectangle</button>
+          <button type="button" class="se-btn se-tool-btn" data-tool="circle" title="Draw a circle">Circle</button>
+          <button type="button" class="se-btn se-tool-btn" data-tool="triangle" title="Draw a triangle">Triangle</button>
+          <button type="button" class="se-btn se-tool-btn" data-tool="line" title="Draw a line or arrow">Line</button>
+          <span class="se-bar-sep"></span>
+          <button type="button" class="se-btn se-btn-danger" id="se-clear-slide" title="Clear all text, images, and shapes on this slide (undoable)">Clear Slide</button>
+          <input type="file" id="se-object-image-file" accept="image/png,image/jpeg,image/webp" hidden />
+        </div>
+
         <div class="se-canvas-wrap" id="se-canvas-wrap">
           <div class="se-canvas-box" id="se-canvas-box">
             <canvas class="se-preview-canvas" id="se-preview-canvas"></canvas>
@@ -382,19 +278,200 @@ export function initSlideEditor() {
         </div>
 
         <div class="se-stage-footer">
-          <div class="se-quick-elements">
-            <span class="se-mini-label">Add to slide</span>
-            <button type="button" class="se-btn se-btn-sm" data-quick-el="title">Title</button>
-            <button type="button" class="se-btn se-btn-sm" data-quick-el="subtitle">Subtitle</button>
-            <button type="button" class="se-btn se-btn-sm" data-quick-el="text">Text box</button>
-            <button type="button" class="se-btn se-btn-sm" data-quick-el="bullets">Bullets</button>
-            <button type="button" class="se-btn se-btn-sm" id="se-add-image">Image</button>
-            <button type="button" class="se-btn se-btn-sm se-btn-danger" id="se-remove-object">Remove item</button>
-            <input type="file" id="se-object-image-file" accept="image/png,image/jpeg,image/webp" hidden />
-          </div>
+          <span class="se-stage-hint" id="se-stage-hint">Click any object to select · Double-click text to edit · Ctrl+S to save</span>
           <div class="se-pose-bar" id="se-pose-bar"></div>
         </div>
       </main>
+
+      <!-- RIGHT: CONTEXTUAL INSPECTOR -->
+      <aside class="se-inspector">
+        <div class="se-pane-head">
+          <span id="se-inspector-title">Slide &amp; Background</span>
+          <button type="button" class="se-btn se-btn-sm" id="se-deselect-btn" hidden>Done</button>
+        </div>
+
+        <div class="se-inspector-body">
+          <!-- ARRANGE (shown for any selected object) -->
+          <section class="se-insp-section" id="se-sec-arrange" hidden>
+            <div class="se-insp-title">Arrange</div>
+            <div class="se-insp-row">
+              <button type="button" class="se-btn se-btn-sm" id="se-send-back">Send Back</button>
+              <button type="button" class="se-btn se-btn-sm" id="se-bring-front">Bring Forward</button>
+              <button type="button" class="se-btn se-btn-sm se-btn-danger" id="se-remove-object">Remove</button>
+            </div>
+          </section>
+
+          <!-- TEXT INSPECTOR -->
+          <section class="se-insp-section" id="se-sec-text" hidden>
+            <div class="se-insp-title">Typography</div>
+            <div class="se-insp-row">
+              <input class="se-input se-grow" id="se-el-font" list="se-font-options" aria-label="Font family" placeholder="Font family" />
+              <datalist id="se-font-options"></datalist>
+              <button type="button" class="se-btn se-btn-sm" id="se-find-fonts" title="Load installed system fonts">Scan</button>
+            </div>
+            <div class="se-insp-row">
+              <label class="se-field-inline">Size
+                <input class="se-input se-num-input" id="se-font-size" type="number" min="10" max="220" step="1" />
+              </label>
+              <div class="se-btn-group">
+                <button type="button" class="se-btn se-btn-sm" id="se-el-bold" title="Bold"><b>B</b></button>
+                <button type="button" class="se-btn se-btn-sm" id="se-el-italic" title="Italic"><i>I</i></button>
+                <button type="button" class="se-btn se-btn-sm" id="se-el-underline" title="Underline"><u>U</u></button>
+              </div>
+            </div>
+            <div class="se-insp-row">
+              <div class="se-btn-group se-grow">
+                <button type="button" class="se-btn se-btn-sm se-grow" data-el-align="left">Left</button>
+                <button type="button" class="se-btn se-btn-sm se-grow" data-el-align="center">Center</button>
+                <button type="button" class="se-btn se-btn-sm se-grow" data-el-align="right">Right</button>
+              </div>
+            </div>
+
+            <div class="se-insp-subtitle">Color &amp; Effects</div>
+            <div class="se-insp-row">
+              <label class="se-field-inline">Text <input type="color" class="se-color-btn" id="se-el-color" /></label>
+              <label class="se-field-inline">Opacity <input type="range" class="se-range-sm" id="se-el-opacity" min="0" max="1" step="0.05" /></label>
+            </div>
+            <div class="se-insp-row">
+              <label class="se-field-inline">Outline <input type="color" class="se-color-btn" id="se-el-outline-color" /></label>
+              <input type="range" class="se-range-sm se-grow" id="se-el-outline-width" min="0" max="0.10" step="0.004" title="Outline thickness (0 = off)" />
+            </div>
+            <div class="se-insp-row">
+              <button type="button" class="se-btn se-btn-sm" id="se-el-grad-toggle">Gradient</button>
+              <input type="color" class="se-color-btn" id="se-el-grad-color2" title="Gradient end color" />
+              <button type="button" class="se-btn se-btn-sm" id="se-el-shadow-toggle">Shadow</button>
+              <input type="color" class="se-color-btn" id="se-el-shadow-color" title="Shadow color" />
+            </div>
+            <div class="se-insp-row">
+              <span class="se-mini-label">Shadow Blur</span>
+              <input type="range" class="se-range-sm se-grow" id="se-el-shadow-blur" min="0" max="40" step="2" />
+              <span class="se-mini-label se-val" id="se-el-shadow-blur-val">12px</span>
+            </div>
+          </section>
+
+          <!-- SHAPE INSPECTOR -->
+          <section class="se-insp-section" id="se-sec-shape" hidden>
+            <div class="se-insp-title">Shape Style</div>
+            <div class="se-insp-row" id="se-shape-fill-row">
+              <label class="se-field-inline">Fill <input type="color" class="se-color-btn" id="se-shape-fill" /></label>
+              <label class="se-field-inline se-grow">Opacity <input type="range" class="se-range-sm se-grow" id="se-shape-fill-opacity" min="0" max="1" step="0.01" /></label>
+            </div>
+            <div class="se-insp-row">
+              <label class="se-field-inline">Line <input type="color" class="se-color-btn" id="se-shape-stroke" /></label>
+              <label class="se-field-inline">Width <input type="number" class="se-input se-num-input" id="se-shape-stroke-width" min="0" max="20" step="0.5" /></label>
+            </div>
+            <div class="se-insp-row">
+              <span class="se-mini-label">Line Opacity</span>
+              <input type="range" class="se-range-sm se-grow" id="se-shape-stroke-opacity" min="0" max="1" step="0.01" />
+            </div>
+            <div class="se-insp-row" id="se-shape-radius-row">
+              <span class="se-mini-label">Corners</span>
+              <input type="range" class="se-range-sm se-grow" id="se-shape-radius" min="0" max="0.5" step="0.01" />
+            </div>
+            <div class="se-insp-row" id="se-line-arrow-row">
+              <span class="se-mini-label">Arrow</span>
+              <select class="se-select se-grow" id="se-line-arrow">
+                <option value="none">No arrow</option>
+                <option value="end">Arrow at end</option>
+                <option value="both">Arrows at both ends</option>
+              </select>
+            </div>
+          </section>
+
+          <!-- IMAGE INSPECTOR -->
+          <section class="se-insp-section" id="se-sec-image" hidden>
+            <div class="se-insp-title">Image</div>
+            <div class="se-insp-row">
+              <button type="button" class="se-btn se-btn-sm se-grow" id="se-replace-image">Replace Image…</button>
+              <select class="se-select" id="se-object-image-fit" title="Image fit mode">
+                <option value="contain">Contain</option>
+                <option value="cover">Cover</option>
+                <option value="stretch">Stretch</option>
+              </select>
+            </div>
+            <div class="se-insp-row">
+              <span class="se-mini-label">Opacity</span>
+              <input type="range" class="se-range-sm se-grow" id="se-object-image-opacity" min="0" max="1" step="0.01" />
+            </div>
+            <div class="se-insp-row">
+              <span class="se-mini-label">Corners</span>
+              <input type="range" class="se-range-sm se-grow" id="se-object-image-radius" min="0" max="0.5" step="0.01" />
+            </div>
+          </section>
+
+          <!-- SLIDE & BACKGROUND INSPECTOR -->
+          <section class="se-insp-section" id="se-sec-slide">
+            <div class="se-insp-title">Themes</div>
+            <div class="se-preset-grid" id="se-preset-row"></div>
+
+            <div class="se-insp-subtitle">Background Fill</div>
+            <div class="se-insp-row">
+              <select class="se-select se-grow" id="se-bg-type">
+                <option value="solid">Solid Color</option>
+                <option value="linear">Linear Gradient</option>
+                <option value="radial">Radial Gradient</option>
+              </select>
+              <input type="color" class="se-color-btn" id="se-bg-color" title="Base color" />
+              <input type="color" class="se-color-btn" id="se-bg-color2" title="Blend color" />
+            </div>
+            <div class="se-insp-row">
+              <span class="se-mini-label">Angle</span>
+              <input type="range" class="se-range-sm se-grow" id="se-bg-angle" min="0" max="360" step="5" />
+              <span class="se-mini-label se-val" id="se-bg-angle-val">135°</span>
+              <button type="button" class="se-btn se-btn-sm" id="se-paper-grain">Grain</button>
+            </div>
+
+            <div class="se-insp-subtitle">Transparency Fade</div>
+            <div class="se-insp-row">
+              <button type="button" class="se-btn se-btn-sm" id="se-bg-fade-toggle">Fade Overlay</button>
+              <input type="color" class="se-color-btn" id="se-bg-fade-color" title="Fade tint" />
+              <input type="range" class="se-range-sm se-grow" id="se-bg-fade-angle" min="0" max="360" step="5" title="Fade angle" />
+              <span class="se-mini-label se-val" id="se-bg-fade-angle-val">90°</span>
+            </div>
+            <div class="se-insp-row">
+              <span class="se-mini-label">Start</span>
+              <input type="range" class="se-range-sm se-grow" id="se-bg-fade-start" min="0" max="1" step="0.01" />
+              <span class="se-mini-label se-val" id="se-bg-fade-start-val">0%</span>
+            </div>
+            <div class="se-insp-row">
+              <span class="se-mini-label">End</span>
+              <input type="range" class="se-range-sm se-grow" id="se-bg-fade-end" min="0" max="1" step="0.01" />
+              <span class="se-mini-label se-val" id="se-bg-fade-end-val">22%</span>
+            </div>
+
+            <div class="se-insp-subtitle">Background Image</div>
+            <div class="se-insp-row">
+              <button type="button" class="se-btn se-btn-sm se-btn-primary se-grow" id="se-bg-img-upload">Upload…</button>
+              <input type="file" id="se-bg-img-file" accept="image/png,image/jpeg,image/webp" hidden />
+              <select class="se-select" id="se-bg-img-fit">
+                <option value="cover">Cover</option>
+                <option value="contain">Contain</option>
+                <option value="stretch">Stretch</option>
+              </select>
+              <button type="button" class="se-btn se-btn-sm se-btn-danger" id="se-bg-img-remove">Remove</button>
+            </div>
+            <div class="se-insp-row">
+              <span class="se-mini-label">Opacity</span>
+              <input type="range" class="se-range-sm se-grow" id="se-bg-img-opacity" min="0.1" max="1" step="0.05" />
+            </div>
+            <div class="se-insp-row">
+              <span class="se-mini-label">Dim</span>
+              <input type="range" class="se-range-sm se-grow" id="se-bg-overlay-opacity" min="0" max="0.85" step="0.05" />
+              <input type="color" class="se-color-btn" id="se-bg-overlay-color" title="Overlay tint" />
+            </div>
+
+            <div class="se-insp-subtitle">Apply Style to All Slides</div>
+            <div class="se-insp-row">
+              <button type="button" class="se-btn se-btn-sm se-grow" id="se-apply-bg-all">Background</button>
+              <button type="button" class="se-btn se-btn-sm se-grow" id="se-apply-text-all">Text Style</button>
+              <button type="button" class="se-btn se-btn-sm se-grow" id="se-apply-both-all">Both</button>
+            </div>
+            <div class="se-insp-row">
+              <button type="button" class="se-btn se-btn-sm se-grow" id="se-reset-style">Reset Slide Style</button>
+            </div>
+          </section>
+        </div>
+      </aside>
     </div>
   `
   document.body.appendChild(shell)
@@ -406,43 +483,77 @@ export function initSlideEditor() {
     next: document.getElementById('se-next'),
     counter: document.getElementById('se-counter'),
     status: document.getElementById('se-status'),
+    saveBtn: document.getElementById('se-save'),
+    recoverBtn: document.getElementById('se-recover'),
     importBtn: document.getElementById('se-import-btn'),
     importFile: document.getElementById('se-import-file'),
     exportBtn: document.getElementById('se-export-btn'),
-    tabs: Array.from(document.querySelectorAll('.se-ribbon-tab')),
-    panels: Array.from(document.querySelectorAll('.se-ribbon-body')),
-    targetPill: document.getElementById('se-target-pill'),
     add: document.getElementById('se-add'),
     dup: document.getElementById('se-dup'),
     up: document.getElementById('se-up'),
     down: document.getElementById('se-down'),
     del: document.getElementById('se-del'),
-    layout: document.getElementById('se-layout'),
-    padding: document.getElementById('se-padding'),
+    totalCount: document.getElementById('se-total-count'),
+    list: document.getElementById('se-slide-list'),
+    toolBtns: Array.from(document.querySelectorAll('[data-tool]')),
+    addImage: document.getElementById('se-add-image'),
+    clearSlide: document.getElementById('se-clear-slide'),
+    objectImageFile: document.getElementById('se-object-image-file'),
+    canvasWrap: document.getElementById('se-canvas-wrap'),
+    canvasBox: document.getElementById('se-canvas-box'),
+    canvas: document.getElementById('se-preview-canvas'),
+    hitLayer: document.getElementById('se-hit-layer'),
+    stageHint: document.getElementById('se-stage-hint'),
+    poseBar: document.getElementById('se-pose-bar'),
+    inspectorTitle: document.getElementById('se-inspector-title'),
+    deselectBtn: document.getElementById('se-deselect-btn'),
+    secArrange: document.getElementById('se-sec-arrange'),
+    secText: document.getElementById('se-sec-text'),
+    secShape: document.getElementById('se-sec-shape'),
+    secImage: document.getElementById('se-sec-image'),
+    secSlide: document.getElementById('se-sec-slide'),
+    sendBack: document.getElementById('se-send-back'),
+    bringFront: document.getElementById('se-bring-front'),
+    removeObject: document.getElementById('se-remove-object'),
     elFont: document.getElementById('se-el-font'),
-    sizeDec: document.getElementById('se-size-dec'),
-    elSize: document.getElementById('se-el-size'),
-    sizeInc: document.getElementById('se-size-inc'),
-    elSizeVal: document.getElementById('se-el-size-val'),
+    fontOptions: document.getElementById('se-font-options'),
+    findFonts: document.getElementById('se-find-fonts'),
+    fontSize: document.getElementById('se-font-size'),
     elBold: document.getElementById('se-el-bold'),
     elItalic: document.getElementById('se-el-italic'),
     elUnderline: document.getElementById('se-el-underline'),
+    elAlignBtns: Array.from(document.querySelectorAll('[data-el-align]')),
     elColor: document.getElementById('se-el-color'),
+    elOpacity: document.getElementById('se-el-opacity'),
+    elOutlineColor: document.getElementById('se-el-outline-color'),
+    elOutlineWidth: document.getElementById('se-el-outline-width'),
     elGradToggle: document.getElementById('se-el-grad-toggle'),
     elGradColor2: document.getElementById('se-el-grad-color2'),
     elShadowToggle: document.getElementById('se-el-shadow-toggle'),
     elShadowColor: document.getElementById('se-el-shadow-color'),
     elShadowBlur: document.getElementById('se-el-shadow-blur'),
     elShadowBlurVal: document.getElementById('se-el-shadow-blur-val'),
-    elAlignBtns: Array.from(document.querySelectorAll('[data-el-align]')),
-    dividerToggle: document.getElementById('se-divider-toggle'),
-    accentColor: document.getElementById('se-accent-color'),
-    editActiveText: document.getElementById('se-edit-active-text'),
+    shapeFillRow: document.getElementById('se-shape-fill-row'),
+    shapeFill: document.getElementById('se-shape-fill'),
+    shapeFillOpacity: document.getElementById('se-shape-fill-opacity'),
+    shapeStroke: document.getElementById('se-shape-stroke'),
+    shapeStrokeWidth: document.getElementById('se-shape-stroke-width'),
+    shapeStrokeOpacity: document.getElementById('se-shape-stroke-opacity'),
+    shapeRadiusRow: document.getElementById('se-shape-radius-row'),
+    shapeRadius: document.getElementById('se-shape-radius'),
+    lineArrowRow: document.getElementById('se-line-arrow-row'),
+    lineArrow: document.getElementById('se-line-arrow'),
+    replaceImage: document.getElementById('se-replace-image'),
+    objectImageFit: document.getElementById('se-object-image-fit'),
+    objectImageOpacity: document.getElementById('se-object-image-opacity'),
+    objectImageRadius: document.getElementById('se-object-image-radius'),
+    presetRow: document.getElementById('se-preset-row'),
     bgType: document.getElementById('se-bg-type'),
     bgColor: document.getElementById('se-bg-color'),
     bgColor2: document.getElementById('se-bg-color2'),
     bgAngle: document.getElementById('se-bg-angle'),
     bgAngleVal: document.getElementById('se-bg-angle-val'),
+    paperGrain: document.getElementById('se-paper-grain'),
     bgFadeToggle: document.getElementById('se-bg-fade-toggle'),
     bgFadeColor: document.getElementById('se-bg-fade-color'),
     bgFadeAngle: document.getElementById('se-bg-fade-angle'),
@@ -451,7 +562,6 @@ export function initSlideEditor() {
     bgFadeStartVal: document.getElementById('se-bg-fade-start-val'),
     bgFadeEnd: document.getElementById('se-bg-fade-end'),
     bgFadeEndVal: document.getElementById('se-bg-fade-end-val'),
-    paperGrain: document.getElementById('se-paper-grain'),
     bgImgUpload: document.getElementById('se-bg-img-upload'),
     bgImgFile: document.getElementById('se-bg-img-file'),
     bgImgFit: document.getElementById('se-bg-img-fit'),
@@ -459,48 +569,121 @@ export function initSlideEditor() {
     bgImgOpacity: document.getElementById('se-bg-img-opacity'),
     bgOverlayOpacity: document.getElementById('se-bg-overlay-opacity'),
     bgOverlayColor: document.getElementById('se-bg-overlay-color'),
-    presetRow: document.getElementById('se-preset-row'),
+    applyBgAll: document.getElementById('se-apply-bg-all'),
+    applyTextAll: document.getElementById('se-apply-text-all'),
+    applyBothAll: document.getElementById('se-apply-both-all'),
     resetStyle: document.getElementById('se-reset-style'),
-    totalCount: document.getElementById('se-total-count'),
-    list: document.getElementById('se-slide-list'),
-    canvasWrap: document.getElementById('se-canvas-wrap'),
-    canvasBox: document.getElementById('se-canvas-box'),
-    canvas: document.getElementById('se-preview-canvas'),
-    hitLayer: document.getElementById('se-hit-layer'),
-    poseBar: document.getElementById('se-pose-bar'),
-    quickBtns: Array.from(document.querySelectorAll('[data-quick-el]')),
-    addImage: document.getElementById('se-add-image'),
-    objectImageFile: document.getElementById('se-object-image-file'),
-    removeObject: document.getElementById('se-remove-object'),
   }
 
-  // Build Theme Presets
-  THEME_PRESETS.forEach((preset) => {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'se-btn se-preset-btn'
-    btn.innerHTML = `<span class="se-swatch" style="background:${preset.style.bgColor}"></span><span>${preset.name}</span>`
-    btn.addEventListener('click', () => {
-      const slide = currentSlide()
-      if (!slide) return
-      pushUndoSnapshot()
-      slide.style = { ...(slide.style || {}), ...preset.style }
-      delete slide.style.titleStyle
-      delete slide.style.subtitleStyle
-      delete slide.style.bodyStyle
-      delete slide.style.bulletsStyle
-      persistSlides()
-      syncRibbon()
-      renderPreview()
-      renderSlideList()
+  function populateFontDatalist(families) {
+    el.fontOptions.replaceChildren()
+    for (const family of families) {
+      const option = document.createElement('option')
+      option.value = family
+      el.fontOptions.appendChild(option)
+    }
+  }
+  populateFontDatalist(getCachedLocalFonts())
+
+  function setStatus(text, state = 'saved') {
+    el.status.textContent = text
+    el.status.classList.toggle('is-saved', state === 'saved')
+    el.status.classList.toggle('is-unsaved', state === 'unsaved')
+    el.status.classList.toggle('is-error', state === 'error')
+  }
+
+  function markUnsaved(message = 'Unsaved changes') {
+    hasUnsavedChanges = true
+    setStatus(message, 'unsaved')
+  }
+
+  function persistSlides(explicitSave = false) {
+    const extra = { slideSavedAt: Date.now() }
+    const res = saveSlidesToStorage(slides, extra)
+    if (res.ok) {
+      hasUnsavedChanges = false
+      if (explicitSave) setStatus('Saved (Ctrl+S)', 'saved')
+      else setStatus('Saved automatically', 'saved')
+    } else {
+      hasUnsavedChanges = true
+      setStatus('Unsaved — save failed (use Backup)', 'error')
+    }
+    return res
+  }
+
+  function saveNow() {
+    const recovery = saveRecoverySnapshot(slides)
+    const saved = persistSlides(true)
+    if (!saved.ok) {
+      if (recovery.ok) {
+        recoveryAvailable = loadRecoverySnapshot()
+        el.recoverBtn.hidden = !recoveryAvailable
+      }
+      setStatus('Unsaved — save failed (use Backup)', 'error')
+    } else if (!recovery.ok) {
+      setStatus('Saved (recovery copy unavailable)', 'saved')
+    } else {
+      recoveryAvailable = null
+      el.recoverBtn.hidden = true
+      setStatus('Saved (Ctrl+S)', 'saved')
+    }
+  }
+
+  el.saveBtn.addEventListener('click', saveNow)
+
+  if (recoveryAvailable) {
+    el.recoverBtn.hidden = false
+  }
+  if (migrationBackupFailed) {
+    setStatus('Original slides kept; recovery storage unavailable', 'error')
+  } else if (migrationSaveFailed) {
+    setStatus('Converted in memory — press Ctrl+S or Backup', 'error')
+  }
+
+  el.recoverBtn.addEventListener('click', () => {
+    const snapshot = loadRecoverySnapshot() || recoveryAvailable
+    if (!snapshot?.slides) return
+    pushUndoSnapshot()
+    const hasLegacySlides = snapshot.slides.some((item) => !(item?.schemaVersion >= 2 && Array.isArray(item?.elements)))
+    restoreSlidesInto(slides, snapshot.slides)
+    normalizeSlidesToSixteenByNine(slides)
+    renumberSlides(slides)
+    const result = saveSlidesToStorage(slides, {
+      slideSavedAt: Date.now(),
+      slideMigrationBackupAt: 0,
+      slideSchemaMigrationDisabled: hasLegacySlides,
     })
-    el.presetRow.appendChild(btn)
+    selectSlide(0)
+    if (result.ok) {
+      hasUnsavedChanges = false
+      migrationBackupAt = 0
+      recoveryAvailable = null
+      el.recoverBtn.hidden = true
+      setStatus(hasLegacySlides ? 'Original slides restored' : 'Recovery copy restored', 'saved')
+    } else {
+      markUnsaved('Restored in window — press Ctrl+S')
+    }
   })
 
-  function setStatus(text, isError = false) {
-    el.status.textContent = text
-    el.status.classList.toggle('is-error', isError)
+  function setTool(tool) {
+    insertMode = tool === 'select' ? null : tool
+    el.toolBtns.forEach((btn) => {
+      const active = (btn.dataset.tool === 'select' && !insertMode) || btn.dataset.tool === insertMode
+      btn.classList.toggle('is-active', active)
+    })
+    el.canvasBox.classList.toggle('is-inserting', Boolean(insertMode))
+    if (insertMode === 'text') {
+      el.stageHint.textContent = 'Click or drag on the slide to add text, then type immediately · Esc to cancel'
+    } else if (insertMode) {
+      el.stageHint.textContent = `Click or drag on the slide to draw a ${insertMode} · Esc to cancel`
+    } else {
+      el.stageHint.textContent = 'Click any object to select · Double-click text to edit · Ctrl+S to save'
+    }
   }
+
+  el.toolBtns.forEach((btn) => {
+    btn.addEventListener('click', () => setTool(btn.dataset.tool))
+  })
 
   function updateHistoryButtons() {
     el.undo.disabled = undoStack.length === 0
@@ -516,101 +699,106 @@ export function initSlideEditor() {
     return slide?.elements?.find((item) => item.id === selectedObjectId) || null
   }
 
-  function ensureFreeformElements(slide) {
-    if (Array.isArray(slide.elements)) return slide.elements
-    const result = renderSlideToCanvas(el.canvas, slide, slide.w, slide.h, { longSideTarget: 1440 })
-    const migrated = []
-    const legacyContent = {
-      title: slide.title || '',
-      subtitle: slide.subtitle || '',
-      body: slide.body || '',
-      bullets: Array.isArray(slide.bullets) ? slide.bullets.slice() : [],
+  function ensureElements(slide) {
+    if (!slide) return []
+    if (!Array.isArray(slide.elements)) {
+      migrateSlideToElements(slide, el.canvas)
     }
-    for (const key of ['title', 'subtitle', 'body', 'bullets']) {
-      const value = key === 'bullets'
-        ? (Array.isArray(slide.bullets) ? slide.bullets.filter(Boolean) : [])
-        : (slide[key] ? String(slide[key]) : '')
-      if (!value || (Array.isArray(value) && value.length === 0)) continue
-      const region = result.regions[key] || getPlaceholderRegion(key) || { x: 0.08, y: 0.16, w: 0.84, h: 0.15 }
-      migrated.push({
-        id: `item_${Date.now().toString(36)}_${migrated.length}`,
-        type: key === 'body' ? 'text' : key,
-        legacy: true,
-        legacyKey: key,
-        text: Array.isArray(value) ? '' : value,
-        items: Array.isArray(value) ? value : undefined,
-        x: region.x,
-        y: region.y,
-        w: region.w,
-        h: Math.max(region.h, key === 'title' ? 0.12 : 0.10),
-        style: { ...(slide.style?.[`${key}Style`] || {}) },
-      })
-    }
-    slide.legacyContent = legacyContent
-    slide.elements = migrated
-    return migrated
+    return slide.elements
   }
 
-  function createFreeformElement(type) {
+  function getFontSizeFraction(style) {
+    if (Number.isFinite(style?.fontSize) && style.fontSize > 0) return style.fontSize
+    return 0.04 * (Number(style?.sizeScale) || 1)
+  }
+
+  function createFreeformElement(type, { x = 0.12, y = 0.14, w, h, openEditor = false, persist = true } = {}) {
     const slide = currentSlide()
-    if (!slide) return
-    pushUndoSnapshot()
-    const items = ensureFreeformElements(slide)
-    const index = items.length
-    const element = {
-      id: `item_${Date.now().toString(36)}_${index}`,
-      type,
-      text: '',
-      x: 0.10 + (index % 3) * 0.04,
-      y: 0.14 + (index % 5) * 0.12,
-      w: type === 'title' ? 0.72 : 0.52,
-      h: type === 'title' ? 0.16 : 0.14,
-      style: {},
+    if (!slide) return null
+    if (persist) pushUndoSnapshot()
+    const items = ensureElements(slide)
+    const id = `el_${Date.now().toString(36)}_${items.length}_${Math.random().toString(36).slice(2, 5)}`
+
+    let element
+    if (type === 'line') {
+      const x1 = x
+      const y1 = y
+      const x2 = Math.min(0.96, x1 + (w || 0.22))
+      const y2 = Math.min(0.96, y1 + (h || 0.0))
+      element = {
+        id,
+        type: 'line',
+        x: Math.min(x1, x2),
+        y: Math.min(y1, y2),
+        w: Math.max(0.02, Math.abs(x2 - x1)),
+        h: Math.max(0.02, Math.abs(y2 - y1)),
+        x1,
+        y1,
+        x2,
+        y2,
+        style: {
+          strokeColor: DEFAULT_SHAPE_STYLE.strokeColor,
+          strokeOpacity: 0.75,
+          strokeWidth: 3,
+          arrowEnd: 'none',
+          opacity: 1,
+        },
+      }
+    } else if (SHAPE_TYPES.has(type)) {
+      const boxW = w || (type === 'circle' ? 0.14 : 0.24)
+      const boxH = h || (type === 'circle' ? boxW * 16 / 9 : 0.18)
+      element = {
+        id,
+        type,
+        x: Math.min(x, 1 - boxW),
+        y: Math.min(y, 1 - boxH),
+        w: boxW,
+        h: boxH,
+        style: { ...DEFAULT_SHAPE_STYLE },
+      }
+    } else {
+      const boxW = w || 0.46
+      const boxH = h || 0.14
+      element = {
+        id,
+        type: 'text',
+        x: Math.min(x, 1 - boxW),
+        y: Math.min(y, 1 - boxH),
+        w: boxW,
+        h: boxH,
+        text: '',
+        style: { ...DEFAULT_TEXT_STYLE },
+      }
     }
-    if (type === 'bullets') {
-      element.items = ['']
-      element.h = 0.28
-    }
-    if (type === 'image') {
-      element.assetId = ''
-      element.w = 0.34
-      element.h = 0.34
-    }
+
     items.push(element)
     selectedObjectId = element.id
-    activeElement = type === 'text' ? 'body' : type
-    persistSlides()
-    syncRibbon()
-    renderPreview()
-    if (type !== 'image') openInlineEditor(element.id)
-  }
-
-  function getActiveElementStyle(slide = currentSlide()) {
-    const selected = selectedObject()
-    return selected
-      ? { ...resolveElementStyle(slide, selected.type === 'bullets' ? 'bullets' : selected.type === 'title' ? 'title' : selected.type === 'subtitle' ? 'subtitle' : 'body'), ...(selected.style || {}) }
-      : resolveElementStyle(slide, getTargetTextKey())
-  }
-
-  function persistSlides() {
-    const res = saveSlidesToStorage(slides)
-    setStatus(res.ok ? 'Saved automatically' : 'Storage unavailable — export JSON', !res.ok)
-  }
-
-  window.addEventListener('storage', (event) => {
-    if (event.key !== SETTINGS_STORAGE_KEY || !event.newValue) return
-    try {
-      const data = JSON.parse(event.newValue)
-      if (!restoreSlidesInto(slides, data?.slides)) return
-      selectedIndex = slides.length ? Math.min(Math.max(0, selectedIndex), slides.length - 1) : -1
-      selectedObjectId = null
-      syncRibbon()
-      renderSlideList()
+    if (persist) {
+      persistSlides()
+      syncInspector()
       renderPreview()
-      setStatus('Updated from another MONOLITH window', false)
-    } catch {
-      setStatus('Could not read changes from another window', true)
+      if (openEditor && TEXT_TYPES.has(element.type)) openInlineEditor(element.id)
     }
+    return element
+  }
+
+  // Theme Presets
+  THEME_PRESETS.forEach((preset) => {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'se-btn se-btn-sm se-preset-btn'
+    btn.innerHTML = `<span class="se-swatch" style="background:${preset.style.bgColor}"></span><span>${preset.name}</span>`
+    btn.addEventListener('click', () => {
+      const slide = currentSlide()
+      if (!slide) return
+      pushUndoSnapshot()
+      slide.style = { ...(slide.style || {}), ...preset.style }
+      persistSlides()
+      syncInspector()
+      renderPreview()
+      renderSlideList()
+    })
+    el.presetRow.appendChild(btn)
   })
 
   function ensureSlideStyle(slide) {
@@ -626,56 +814,28 @@ export function initSlideEditor() {
     else s[key] = value
     if (Object.keys(s).length === 0) delete slide.style
     persistSlides()
-    syncRibbon()
+    syncInspector()
     renderPreview()
     renderSlideList()
   }
 
-  function getTargetTextKey() {
-    return activeElement === 'background' ? 'title' : activeElement
-  }
-
-  function updateElementStyleProp(prop, value) {
+  function updateSelectedStyleProp(prop, value) {
     const slide = currentSlide()
-    if (!slide) return
     const selected = selectedObject()
-    if (selected) {
-      if (!selected.style || typeof selected.style !== 'object') selected.style = {}
-      selected.style[prop] = value
-      if (selected.legacy) {
-        const s = ensureSlideStyle(slide)
-        const styleKey = `${selected.legacyKey}Style`
-        if (!s[styleKey]) s[styleKey] = {}
-        s[styleKey][prop] = value
-      }
-      persistSlides()
-      syncRibbon()
-      renderPreview()
-      return
-    }
-    const targetKey = getTargetTextKey()
-    const s = ensureSlideStyle(slide)
-    const styleKey = `${targetKey}Style`
-    if (!s[styleKey] || typeof s[styleKey] !== 'object') s[styleKey] = {}
-    s[styleKey][prop] = value
+    if (!slide || !selected) return
+    if (!selected.style || typeof selected.style !== 'object') selected.style = {}
+    selected.style[prop] = value
     persistSlides()
-    syncRibbon()
+    syncInspector()
     renderPreview()
+    if (TEXT_TYPES.has(selected.type)) renderSlideList()
   }
-
-  function switchTab(tabName) {
-    activeTab = tabName
-    el.tabs.forEach((t) => t.classList.toggle('is-active', t.dataset.tab === tabName))
-    el.panels.forEach((p) => { p.hidden = p.dataset.panel !== tabName })
-  }
-
-  el.tabs.forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)))
 
   function sizeCanvasBox() {
     const slide = currentSlide()
     const aspect = slide ? slide.w / slide.h : 16 / 9
-    const wrapW = Math.max(200, el.canvasWrap.clientWidth - 16)
-    const wrapH = Math.max(150, el.canvasWrap.clientHeight - 16)
+    const wrapW = Math.max(200, el.canvasWrap.clientWidth - 20)
+    const wrapH = Math.max(150, el.canvasWrap.clientHeight - 20)
     let boxW = wrapW
     let boxH = boxW / aspect
     if (boxH > wrapH) {
@@ -688,179 +848,141 @@ export function initSlideEditor() {
 
   window.addEventListener('resize', sizeCanvasBox)
 
-  /* ─── Compute CSS font size for in-place overlay to match the canvas ─── */
-  function computeInplaceStyle(key) {
+  function getTextStyleForElement(slide, item) {
+    const baseKey = item?.type === 'title' || item?.type === 'subtitle' || item?.type === 'bullets'
+      ? item.type
+      : 'body'
+    return { ...resolveElementStyle(slide, baseKey), ...(item?.style || {}) }
+  }
+
+  function computeInplaceStyle(item) {
     const slide = currentSlide()
-    if (!slide) return null
-    const style = resolveSlideStyle(slide)
-    const selected = selectedObject()
-    const baseKey = selected?.type === 'title' || selected?.type === 'subtitle' ? selected.type
-      : selected?.type === 'bullets' ? 'bullets' : 'body'
-    const elStyle = selected
-      ? { ...resolveElementStyle(slide, baseKey), ...(selected.style || {}) }
-      : resolveElementStyle(slide, key)
-    const pad = PADDING_RATIOS[style.padding] || PADDING_RATIOS.normal
+    if (!slide || !item) return null
+    const elStyle = getTextStyleForElement(slide, item)
     const boxH = el.canvasBox.clientHeight
-    const boxW = el.canvasBox.clientWidth
-    if (!boxH || !boxW) return null
+    if (!boxH) return null
 
-    const isTitleOnly = style.layout === 'title-only'
-    const baseFactor = key === 'title'
-      ? (isTitleOnly ? 0.088 : 0.068)
-      : key === 'subtitle' ? 0.044 : 0.040
-
-    const cssFontSize = boxH * baseFactor * elStyle.sizeScale
-    const lineHeight = key === 'title' ? 1.30 : key === 'subtitle' ? 1.40 : 1.55
-    const fontStack = FONT_FAMILIES[elStyle.fontFamily] || FONT_FAMILIES.mono
+    const defaultFactor = item.type === 'title' ? 0.068 : item.type === 'subtitle' ? 0.044 : 0.04
+    const fontFraction = Number.isFinite(elStyle.fontSize) && elStyle.fontSize > 0
+      ? elStyle.fontSize
+      : defaultFactor * (Number(elStyle.sizeScale) || 1)
+    const cssFontSize = Math.max(10, boxH * fontFraction)
+    const lineHeight = Number.isFinite(elStyle.lineHeight) && elStyle.lineHeight > 0 ? elStyle.lineHeight : 1.35
+    const outlineWidthPx = Number.isFinite(elStyle.outlineWidth) ? cssFontSize * elStyle.outlineWidth : cssFontSize * 0.032
 
     return {
-      fontSize: Math.max(10, cssFontSize),
+      fontSize: cssFontSize,
       lineHeight,
-      fontStack,
+      fontStack: resolveFontCss(elStyle.fontFamily),
       fontWeight: elStyle.bold ? 'bold' : '500',
       fontStyle: elStyle.italic ? 'italic' : 'normal',
-      color: elStyle.color,
-      textAlign: elStyle.align,
+      color: elStyle.color || '#000000',
+      textAlign: elStyle.align || 'left',
       textDecoration: elStyle.underline ? 'underline' : 'none',
-      paddingLeft: pad.x * boxW,
-      paddingTop: pad.y * boxH,
+      opacity: Number.isFinite(elStyle.opacity) ? elStyle.opacity : 1,
+      outline: outlineWidthPx > 0 ? `${Math.max(0.5, outlineWidthPx).toFixed(2)}px ${elStyle.outlineColor || '#ffffff'}` : '0',
+      shadow: elStyle.shadowEnabled ? `0 1px ${Number(elStyle.shadowBlur) || 0}px ${elStyle.shadowColor || '#000000'}` : 'none',
     }
   }
 
-  /* ─── Hit-box overlays (PowerPoint-style: invisible until hover) ─── */
   function renderHitBoxes() {
     el.hitLayer.innerHTML = ''
-    if (inlineEditingKey) return
+    if (inlineEditingId) return
     const slide = currentSlide()
-    if (Array.isArray(slide?.elements)) {
-      for (const item of slide.elements) {
-        const box = document.createElement('div')
-        box.className = `se-hit-box se-freeform-item${selectedObjectId === item.id ? ' is-active' : ''}${item.type === 'image' ? ' is-image-item' : ''}`
-        box.style.left = `${(item.x * 100).toFixed(2)}%`
-        box.style.top = `${(item.y * 100).toFixed(2)}%`
-        box.style.width = `${(item.w * 100).toFixed(2)}%`
-        box.style.height = `${(item.h * 100).toFixed(2)}%`
-        if (item.type === 'image' && !item.assetId) box.textContent = 'Add image'
-        box.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0 || inlineEditingKey) return
-          e.stopPropagation()
-          const isResize = e.target.classList.contains('se-resize-handle')
-          selectedObjectId = item.id
-          activeElement = item.type === 'text' ? 'body' : item.type
-          dragState = {
-            id: item.id,
-            pointerX: e.clientX,
-            pointerY: e.clientY,
-            startX: item.x,
-            startY: item.y,
-            startW: item.w,
-            startH: item.h,
-            mode: isResize ? 'resize' : 'move',
-            moved: false,
-          }
-          syncRibbon()
-          el.hitLayer.querySelectorAll('.se-freeform-item').forEach((node) => node.classList.toggle('is-active', node === box))
-          if (isResize && !box.querySelector('.se-resize-handle')) {
-            const handle = document.createElement('span')
-            handle.className = 'se-resize-handle'
-            box.appendChild(handle)
-          }
-          el.removeObject.disabled = false
-        })
-        box.addEventListener('dblclick', (e) => {
-          e.stopPropagation()
-          if (item.type !== 'image') openInlineEditor(item.id)
-        })
-        if (selectedObjectId === item.id) {
-          const handle = document.createElement('span')
-          handle.className = 'se-resize-handle'
-          box.appendChild(handle)
-        }
-        el.hitLayer.appendChild(box)
-      }
-      el.removeObject.disabled = !selectedObjectId
-      return
-    }
-    const keys = ['title', 'subtitle', 'body', 'bullets']
-    for (const key of keys) {
-      const reg = lastRegions[key]
-      // For empty elements, show a placeholder region
-      const hasContent = slide && (key === 'bullets'
-        ? (Array.isArray(slide.bullets) && slide.bullets.filter(Boolean).length > 0)
-        : Boolean(slide[key]))
-      if (!reg && !hasContent) {
-        // Show a placeholder if the element is empty and we can compute a sensible region
-        const phRegion = getPlaceholderRegion(key)
-        if (!phRegion) continue
-        const box = document.createElement('div')
-        box.className = `se-hit-box se-hit-placeholder${activeElement === key ? ' is-active' : ''}`
-        box.style.left = `${(phRegion.x * 100).toFixed(2)}%`
-        box.style.top = `${(phRegion.y * 100).toFixed(2)}%`
-        box.style.width = `${(phRegion.w * 100).toFixed(2)}%`
-        box.style.height = `${(phRegion.h * 100).toFixed(2)}%`
-        const phLabel = `Click to add ${ELEMENT_LABELS[key].toLowerCase()}`
-        box.innerHTML = `<span class="se-hit-placeholder-text">${phLabel}</span>`
-        box.addEventListener('click', (e) => {
-          e.stopPropagation()
-          activeElement = key
-          switchTab('home')
-          syncRibbon()
-          createFreeformElement(key === 'body' ? 'text' : key)
-        })
-        el.hitLayer.appendChild(box)
-        continue
-      }
-      if (!reg) continue
-      const box = document.createElement('div')
-      box.className = `se-hit-box${activeElement === key ? ' is-active' : ''}`
-      box.style.left = `${(reg.x * 100).toFixed(2)}%`
-      box.style.top = `${(reg.y * 100).toFixed(2)}%`
-      box.style.width = `${(reg.w * 100).toFixed(2)}%`
-      box.style.height = `${(reg.h * 100).toFixed(2)}%`
+    if (!slide) return
+    const items = Array.isArray(slide.elements) ? slide.elements : []
 
-      box.addEventListener('click', (e) => {
-        e.stopPropagation()
-        activeElement = key
-        switchTab('home')
-        syncRibbon()
-        if (Array.isArray(slide.elements)) {
-          window.setTimeout(() => {
-            if (!inlineEditingKey && currentSlide() === slide) renderHitBoxes()
-          }, 300)
-        } else {
-          renderHitBoxes()
-        }
-      })
+    for (const item of items) {
+      const box = document.createElement('div')
+      const isSelected = selectedObjectId === item.id
+      box.className = `se-hit-box${isSelected ? ' is-active' : ''}${item.type === 'image' ? ' is-image-item' : ''}`
+      const left = item.type === 'line' && Number.isFinite(item.x1) ? Math.min(item.x1, item.x2) : item.x
+      const top = item.type === 'line' && Number.isFinite(item.y1) ? Math.min(item.y1, item.y2) : item.y
+      const width = item.type === 'line' && Number.isFinite(item.x1) ? Math.max(0.02, Math.abs(item.x2 - item.x1)) : item.w
+      const height = item.type === 'line' && Number.isFinite(item.y1) ? Math.max(0.02, Math.abs(item.y2 - item.y1)) : item.h
+
+      box.style.left = `${(left * 100).toFixed(2)}%`
+      box.style.top = `${(top * 100).toFixed(2)}%`
+      box.style.width = `${(width * 100).toFixed(2)}%`
+      box.style.height = `${(height * 100).toFixed(2)}%`
+
       box.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 || inlineEditingKey) return
+        if (e.button !== 0 || inlineEditingId || insertMode) return
         e.stopPropagation()
-        const items = ensureFreeformElements(slide)
-        const item = items.find((candidate) => candidate.legacy && candidate.legacyKey === key)
-        if (!item) return
+        const isResize = e.target.classList.contains('se-resize-handle')
         selectedObjectId = item.id
-        activeElement = item.type === 'text' ? 'body' : item.type
         dragState = {
           id: item.id,
           pointerX: e.clientX,
           pointerY: e.clientY,
-          startX: item.x,
-          startY: item.y,
-          startW: item.w,
-          startH: item.h,
-          mode: 'move',
+          startX: left,
+          startY: top,
+          startW: width,
+          startH: height,
+          startX1: item.x1,
+          startY1: item.y1,
+          startX2: item.x2,
+          startY2: item.y2,
+          mode: isResize ? 'resize' : 'move',
           moved: false,
+          undoPushed: false,
         }
-        syncRibbon()
-        el.hitLayer.querySelectorAll('.se-hit-box').forEach((node) => node.classList.toggle('is-active', node === box))
-        el.removeObject.disabled = false
+        syncInspector()
+        renderHitBoxes()
       })
+
       box.addEventListener('dblclick', (e) => {
+        if (insertMode) return
         e.stopPropagation()
-        openInlineEditor(key)
+        if (TEXT_TYPES.has(item.type)) openInlineEditor(item.id)
       })
+
+      if (isSelected) {
+        const handle = document.createElement('span')
+        handle.className = 'se-resize-handle'
+        handle.title = 'Drag to resize'
+        box.appendChild(handle)
+      }
       el.hitLayer.appendChild(box)
     }
   }
+
+  // Click / drag on paper canvas
+  el.canvasBox.addEventListener('pointerdown', (e) => {
+    if (inlineEditingId || e.button !== 0) return
+
+    if (!insertMode) {
+      if (e.target === el.canvas || e.target === el.canvasBox || e.target === el.hitLayer) {
+        selectedObjectId = null
+        syncInspector()
+        renderHitBoxes()
+      }
+      return
+    }
+
+    const rect = el.canvasBox.getBoundingClientRect()
+    const x = Math.max(0, Math.min(0.96, (e.clientX - rect.left) / Math.max(1, rect.width)))
+    const y = Math.max(0, Math.min(0.96, (e.clientY - rect.top) / Math.max(1, rect.height)))
+    const type = insertMode
+    pushUndoSnapshot()
+    const item = createFreeformElement(type, { x, y, w: 0.02, h: 0.02, openEditor: false, persist: false })
+    if (!item) return
+
+    dragState = {
+      id: item.id,
+      pointerX: e.clientX,
+      pointerY: e.clientY,
+      startX: x,
+      startY: y,
+      startW: item.w,
+      startH: item.h,
+      mode: 'create',
+      moved: false,
+      undoPushed: true,
+    }
+    renderPreview()
+    e.preventDefault()
+  })
 
   window.addEventListener('pointermove', (e) => {
     if (!dragState) return
@@ -870,87 +992,144 @@ export function initSlideEditor() {
     const rect = el.canvasBox.getBoundingClientRect()
     const dx = (e.clientX - dragState.pointerX) / Math.max(1, rect.width)
     const dy = (e.clientY - dragState.pointerY) / Math.max(1, rect.height)
-    if (!dragState.moved && Math.hypot(dx, dy) < 0.003) return
-    if (!dragState.moved) {
+    if (!dragState.moved && Math.hypot(dx, dy) < 0.004) return
+
+    if (!dragState.moved && !dragState.undoPushed) {
       pushUndoSnapshot()
-      dragState.moved = true
+      dragState.undoPushed = true
     }
-    if (item.legacy) {
-      const key = item.legacyKey
-      item.legacy = false
-      if (slide.legacyContent) {
-        delete slide.legacyContent[key]
-        if (key === 'bullets') delete slide.legacyContent.bullets
+    dragState.moved = true
+    markUnsaved()
+
+    if (dragState.mode === 'create') {
+      const nowX = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)))
+      const nowY = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)))
+      if (item.type === 'line') {
+        item.x1 = dragState.startX
+        item.y1 = dragState.startY
+        item.x2 = nowX
+        item.y2 = nowY
+        item.x = Math.min(item.x1, item.x2)
+        item.y = Math.min(item.y1, item.y2)
+        item.w = Math.max(0.02, Math.abs(item.x2 - item.x1))
+        item.h = Math.max(0.02, Math.abs(item.y2 - item.y1))
+      } else {
+        item.x = Math.min(dragState.startX, nowX)
+        item.y = Math.min(dragState.startY, nowY)
+        item.w = Math.max(0.04, Math.abs(nowX - dragState.startX))
+        item.h = Math.max(0.04, Math.abs(nowY - dragState.startY))
+        if (item.type === 'circle') {
+          const sizeW = Math.max(item.w, item.h * 9 / 16)
+          const endX = dragState.startX + Math.sign(nowX - dragState.startX || 1) * sizeW
+          const endY = dragState.startY + Math.sign(nowY - dragState.startY || 1) * sizeW * 16 / 9
+          item.x = Math.max(0, Math.min(dragState.startX, endX))
+          item.y = Math.max(0, Math.min(dragState.startY, endY))
+          item.w = Math.min(sizeW, 1 - item.x, (1 - item.y) * 9 / 16)
+          item.h = item.w * 16 / 9
+        }
       }
-    }
-    if (dragState.mode === 'resize') {
-      item.w = Math.max(0.06, Math.min(1 - dragState.startX, dragState.startW + dx))
-      item.h = Math.max(0.05, Math.min(1 - dragState.startY, dragState.startH + dy))
+    } else if (item.type === 'line') {
+      if (dragState.mode === 'resize') {
+        const sx = Math.max(0.02, dragState.startW + dx) / Math.max(0.02, dragState.startW)
+        const sy = Math.max(0.02, dragState.startH + dy) / Math.max(0.02, dragState.startH)
+        item.x1 = dragState.startX + (dragState.startX1 - dragState.startX) * sx
+        item.y1 = dragState.startY + (dragState.startY1 - dragState.startY) * sy
+        item.x2 = dragState.startX + (dragState.startX2 - dragState.startX) * sx
+        item.y2 = dragState.startY + (dragState.startY2 - dragState.startY) * sy
+      } else {
+        item.x1 = Math.max(0, Math.min(1, dragState.startX1 + dx))
+        item.y1 = Math.max(0, Math.min(1, dragState.startY1 + dy))
+        item.x2 = Math.max(0, Math.min(1, dragState.startX2 + dx))
+        item.y2 = Math.max(0, Math.min(1, dragState.startY2 + dy))
+      }
+      item.x = Math.min(item.x1, item.x2)
+      item.y = Math.min(item.y1, item.y2)
+      item.w = Math.max(0.02, Math.abs(item.x2 - item.x1))
+      item.h = Math.max(0.02, Math.abs(item.y2 - item.y1))
+    } else if (dragState.mode === 'resize') {
+      item.w = Math.max(0.05, Math.min(1 - dragState.startX, dragState.startW + dx))
+      item.h = Math.max(0.04, Math.min(1 - dragState.startY, dragState.startH + dy))
+      if (item.type === 'circle') {
+        item.w = Math.min(Math.max(item.w, item.h * 9 / 16), 1 - item.x, (1 - item.y) * 9 / 16)
+        item.h = item.w * 16 / 9
+      }
     } else {
       item.x = Math.max(0, Math.min(1 - item.w, dragState.startX + dx))
       item.y = Math.max(0, Math.min(1 - item.h, dragState.startY + dy))
     }
     renderPreview()
-    persistSlides()
   })
-  window.addEventListener('pointerup', () => { dragState = null })
 
-  /* Approximate placeholder regions for empty text elements */
-  function getPlaceholderRegion(key) {
+  window.addEventListener('pointerup', () => {
+    if (!dragState) return
+    const finished = dragState
+    dragState = null
+
+    if (finished.mode === 'create') {
+      const slide = currentSlide()
+      const item = slide?.elements?.find((candidate) => candidate.id === finished.id)
+      if (item) {
+        if (!finished.moved) {
+          if (item.type === 'line') {
+            item.x2 = Math.min(0.96, item.x1 + 0.22)
+            item.y2 = item.y1
+            item.w = item.x2 - item.x1
+            item.h = 0.02
+          } else if (item.type === 'text') {
+            item.w = Math.min(0.46, 1 - item.x)
+            item.h = Math.min(0.14, 1 - item.y)
+          } else if (item.type === 'circle') {
+            item.w = Math.min(0.14, 1 - item.x, (1 - item.y) * 9 / 16)
+            item.h = item.w * 16 / 9
+          } else {
+            item.w = Math.min(0.24, 1 - item.x)
+            item.h = Math.min(0.18, 1 - item.y)
+          }
+        } else if (item.type === 'text') {
+          item.w = Math.max(0.14, item.w)
+          item.h = Math.max(0.08, item.h)
+        }
+        setTool('select')
+        persistSlides()
+        syncInspector()
+        renderPreview()
+        if (item.type === 'text') {
+          openInlineEditor(item.id)
+        }
+      }
+    } else if (finished.moved) {
+      persistSlides()
+      renderPreview()
+    }
+  })
+
+  /* ─── In-Place Text Editing ─── */
+  function openInlineEditor(itemId) {
     const slide = currentSlide()
-    if (!slide) return null
-    const style = resolveSlideStyle(slide)
-    const pad = PADDING_RATIOS[style.padding] || PADDING_RATIOS.normal
-    const isSplit = style.layout === 'split'
-    const leftW = isSplit ? (1 - pad.x * 2) * 0.42 : (1 - pad.x * 2)
-    const rightX = isSplit ? pad.x + (1 - pad.x * 2) * 0.48 : pad.x
-    const rightW = isSplit ? (1 - pad.x * 2) * 0.52 : (1 - pad.x * 2)
+    const item = slide?.elements?.find((candidate) => candidate.id === itemId)
+    if (!slide || !item || !TEXT_TYPES.has(item.type)) return
 
-    if (key === 'title') return { x: pad.x, y: pad.y, w: leftW, h: 0.08 }
-    if (key === 'subtitle') {
-      const titleH = lastRegions.title ? (lastRegions.title.y + lastRegions.title.h) : (pad.y + 0.08)
-      return { x: pad.x, y: titleH + 0.01, w: leftW, h: 0.05 }
-    }
-    if (key === 'body') {
-      if (style.layout === 'title-only') return null
-      const baseY = isSplit ? pad.y : 0.35
-      return { x: rightX, y: baseY, w: rightW, h: 0.06 }
-    }
-    if (key === 'bullets') {
-      if (style.layout === 'title-only') return null
-      const baseY = isSplit ? (pad.y + 0.08) : 0.5
-      return { x: rightX, y: baseY, w: rightW, h: 0.06 }
-    }
-    return null
-  }
-
-  /* ─── True in-place contenteditable editing ─── */
-  function openInlineEditor(key) {
-    const slide = currentSlide()
-    if (!slide) return
-    const customElement = slide.elements?.find((item) => item.id === key || (item.legacy && item.legacyKey === key)) || null
-    if (customElement) {
-      selectedObjectId = customElement.id
-      activeElement = customElement.type === 'text' ? 'body' : customElement.type
-    } else {
-      selectedObjectId = null
-      activeElement = key
-    }
-    inlineEditingKey = key
-    syncRibbon()
+    selectedObjectId = item.id
+    inlineEditingId = item.id
+    syncInspector()
     el.hitLayer.innerHTML = ''
 
-    const reg = customElement
-      ? customElement
-      : lastRegions[key] || getPlaceholderRegion(key) || { x: 0.08, y: 0.12, w: 0.84, h: 0.20 }
-    const inplace = computeInplaceStyle(key)
+    const renderWithoutTarget = () => {
+      renderSlideToCanvas(el.canvas, slide, slide.w, slide.h, {
+        longSideTarget: 1440,
+        skipElement: item.id,
+        onImageReady: () => renderWithoutTarget(),
+      })
+    }
+    renderWithoutTarget()
 
+    const inplace = computeInplaceStyle(item)
     const overlay = document.createElement('div')
     overlay.className = 'se-inplace-edit'
-    overlay.style.left = `${(reg.x * 100).toFixed(2)}%`
-    overlay.style.top = `${(reg.y * 100).toFixed(2)}%`
-    overlay.style.width = `${(reg.w * 100).toFixed(2)}%`
-    overlay.style.minHeight = `${(reg.h * 100).toFixed(2)}%`
+    overlay.style.left = `${(item.x * 100).toFixed(2)}%`
+    overlay.style.top = `${(item.y * 100).toFixed(2)}%`
+    overlay.style.width = `${(item.w * 100).toFixed(2)}%`
+    overlay.style.minHeight = `${(item.h * 100).toFixed(2)}%`
 
     if (inplace) {
       overlay.style.fontSize = `${inplace.fontSize.toFixed(1)}px`
@@ -961,31 +1140,23 @@ export function initSlideEditor() {
       overlay.style.color = inplace.color
       overlay.style.textAlign = inplace.textAlign
       overlay.style.textDecoration = inplace.textDecoration
+      overlay.style.opacity = String(inplace.opacity)
+      overlay.style.webkitTextStroke = inplace.outline
+      overlay.style.textShadow = inplace.shadow
     }
 
     overlay.setAttribute('contenteditable', 'true')
     overlay.setAttribute('spellcheck', 'false')
+    overlay.setAttribute('data-placeholder', 'Type here…')
 
-    const initialVal = customElement
-      ? (customElement.type === 'bullets' ? (customElement.items || []).join('\n') : customElement.text || '')
-      : key === 'bullets'
-      ? (Array.isArray(slide.bullets) ? slide.bullets.join('\n') : '')
-      : (slide[key] || '')
-
-    overlay.setAttribute('data-placeholder',
-      (customElement?.type || key) === 'bullets'
-        ? 'Type bullet points (one per line)…'
-        : `Type ${(customElement?.type || key) === 'text' ? 'text' : ELEMENT_LABELS[customElement?.type || key]?.toLowerCase() || 'text'}…`)
-
-    // Set initial text: use <br> for line breaks to keep it inline
-    if (initialVal) {
-      overlay.innerText = initialVal
-    }
+    const initialVal = item.type === 'bullets'
+      ? (Array.isArray(item.items) ? item.items.join('\n') : '')
+      : (item.text || '')
+    if (initialVal) overlay.innerText = initialVal
 
     el.hitLayer.appendChild(overlay)
     el.hitLayer.style.pointerEvents = 'auto'
 
-    // Place caret at the end
     overlay.focus()
     const range = document.createRange()
     range.selectNodeContents(overlay)
@@ -996,86 +1167,68 @@ export function initSlideEditor() {
 
     pushUndoSnapshot()
 
-    const commitText = () => {
-      // Extract plain text from contenteditable
+    let saveTimer = null
+    const flushText = () => {
       const val = overlay.innerText || ''
-      if (customElement) {
-        if (customElement.type === 'bullets') {
-          customElement.items = val.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
-          if (customElement.legacy && slide.legacyContent) slide.legacyContent.bullets = customElement.items.slice()
-        } else {
-          customElement.text = val
-          if (customElement.legacy && slide.legacyContent) slide.legacyContent[customElement.legacyKey] = val
-          if (customElement.legacy) slide[customElement.legacyKey] = val
-        }
-      } else if (key === 'bullets') {
-        const lines = val.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-        if (lines.length > 0) slide.bullets = lines
-        else delete slide.bullets
+      if (item.type === 'bullets') {
+        item.items = val.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
       } else {
-        if (val.trim()) slide[key] = val.trim()
-        else delete slide[key]
+        item.text = val
       }
-      persistSlides()
       renderSlideList()
-      // Re-render canvas hiding the element being edited (the overlay shows it instead)
-      const result = renderSlideToCanvas(el.canvas, slide, slide.w, slide.h, {
-        longSideTarget: 1440,
-        skipElement: customElement ? customElement.id : key,
-        onImageReady: () => renderPreview(),
-      })
-      lastRegions = result.regions
+      renderWithoutTarget()
     }
 
-    overlay.addEventListener('input', commitText)
+    overlay.addEventListener('input', () => {
+      markUnsaved()
+      flushText()
+      if (saveTimer) window.clearTimeout(saveTimer)
+      saveTimer = window.setTimeout(() => {
+        saveTimer = null
+        persistSlides()
+      }, 280)
+    })
 
     const closeInline = () => {
-      if (!inlineEditingKey) return
-      inlineEditingKey = null
+      if (!inlineEditingId) return
+      if (saveTimer) {
+        window.clearTimeout(saveTimer)
+        saveTimer = null
+      }
+      document.removeEventListener('mousedown', onOutsideClick, true)
+      // Remove empty newly created text boxes if left completely blank
+      const val = (overlay.innerText || '').trim()
+      if (!val && slide.elements) {
+        const idx = slide.elements.findIndex((c) => c.id === item.id)
+        if (idx >= 0) {
+          slide.elements.splice(idx, 1)
+          if (selectedObjectId === item.id) selectedObjectId = null
+        }
+      }
+      inlineEditingId = null
       el.hitLayer.style.pointerEvents = 'none'
+      persistSlides()
+      renderSlideList()
+      syncInspector()
       renderPreview()
     }
 
     overlay.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        closeInline()
-      }
-      // For single-line elements (not bullets), Enter closes the editor
-      if (e.key === 'Enter' && !customElement && key !== 'bullets' && !e.shiftKey) {
-        e.preventDefault()
-        closeInline()
-      }
-      // Ctrl+Enter always closes
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
         e.preventDefault()
         closeInline()
       }
     })
 
-    // Clicking outside the contenteditable closes it
     const onOutsideClick = (e) => {
       if (!el.hitLayer.contains(e.target)) {
         closeInline()
-        document.removeEventListener('mousedown', onOutsideClick, true)
       }
     }
-    // Delay listener attachment to avoid the double-click that opened us from triggering close
     requestAnimationFrame(() => {
       document.addEventListener('mousedown', onOutsideClick, true)
     })
   }
-
-  el.canvasBox.addEventListener('click', (e) => {
-    if (inlineEditingKey) return
-    if (e.target === el.canvas || e.target === el.canvasBox) {
-      selectedObjectId = null
-      activeElement = 'background'
-      switchTab('background')
-      syncRibbon()
-      renderHitBoxes()
-    }
-  })
 
   function renderPreview() {
     sizeCanvasBox()
@@ -1084,11 +1237,11 @@ export function initSlideEditor() {
       el.poseBar.innerHTML = '<span>No slide selected</span>'
       return
     }
-    const result = renderSlideToCanvas(el.canvas, slide, slide.w, slide.h, {
+    renderSlideToCanvas(el.canvas, slide, slide.w, slide.h, {
       longSideTarget: 1440,
+      skipElement: inlineEditingId,
       onImageReady: () => renderPreview(),
     })
-    lastRegions = result.regions
     renderHitBoxes()
 
     const heightLabel = slide.yAbsolute
@@ -1096,10 +1249,10 @@ export function initSlideEditor() {
       : `lift: <b>${Number(slide.lift ?? 3).toFixed(2)}</b>`
     el.poseBar.innerHTML = `
       <span>#${String(slide.n).padStart(2, '0')}</span>
-      <span>Size <b>${Number(slide.w).toFixed(2)}×${Number(slide.h).toFixed(2)}</b></span>
-      <span>Pos <b>${Number(slide.x).toFixed(2)}, ${Number(slide.z).toFixed(2)}</b></span>
+      <span>${Number(slide.w).toFixed(2)}×${Number(slide.h).toFixed(2)}</span>
+      <span>Pos ${Number(slide.x).toFixed(2)}, ${Number(slide.z).toFixed(2)}</span>
       <span>${heightLabel}</span>
-      <span>RotY <b>${Number(slide.rotY || 0).toFixed(1)}°</b></span>
+      <span>RotY ${Number(slide.rotY || 0).toFixed(1)}°</span>
     `
   }
 
@@ -1111,32 +1264,27 @@ export function initSlideEditor() {
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = `se-slide-item${idx === selectedIndex ? ' is-selected' : ''}`
-      const freeTitle = slide.elements?.find((item) => item.type === 'title' && item.text?.trim())?.text
-      const freeSubtitle = slide.elements?.find((item) => item.type === 'subtitle' && item.text?.trim())?.text
-      const freeText = slide.elements?.find((item) => item.type === 'text' && item.text?.trim())?.text
-      const freeBullets = slide.elements?.filter((item) => item.type === 'bullets').reduce((count, item) => count + (item.items?.length || 0), 0) || 0
-      const title = (freeTitle || slide.title || '').trim()
-      const bulletCount = freeBullets || (Array.isArray(slide.bullets) ? slide.bullets.filter(Boolean).length : 0)
-      const subText = freeSubtitle?.trim()
-        || freeText?.trim().split(/\r?\n/)[0]
+      const textItems = Array.isArray(slide.elements)
+        ? slide.elements.filter((item) => TEXT_TYPES.has(item.type))
+        : []
+      const firstTitle = textItems[0]?.text?.trim() || slide.title?.trim() || ''
+      const secondText = textItems[1]?.text?.trim().split(/\r?\n/)[0]
         || slide.subtitle?.trim()
-        || (bulletCount > 0 ? `${bulletCount} bullet${bulletCount === 1 ? '' : 's'}` : '')
-        || (slide.body?.trim() ? slide.body.trim().split(/\r?\n/)[0] : '')
-        || `${Number(slide.w).toFixed(1)}×${Number(slide.h).toFixed(1)}`
+        || `${slide.elements?.length || 0} item${(slide.elements?.length || 0) === 1 ? '' : 's'}`
 
       const thumbBg = style.bgType === 'linear'
         ? `linear-gradient(${style.bgAngle}deg, ${style.bgColor}, ${style.bgColor2})`
         : style.bgColor
 
       btn.innerHTML = `
-        <span class="se-slide-thumb" style="background:${thumbBg};color:${style.titleColor}">${String(slide.n).padStart(2, '0')}</span>
+        <span class="se-slide-thumb" style="background:${thumbBg}">${String(slide.n).padStart(2, '0')}</span>
         <span class="se-slide-meta">
-          <div class="se-slide-title${title ? '' : ' is-blank'}"></div>
+          <div class="se-slide-title${firstTitle ? '' : ' is-blank'}"></div>
           <div class="se-slide-sub"></div>
         </span>
       `
-      btn.querySelector('.se-slide-title').textContent = title || 'Blank slide'
-      btn.querySelector('.se-slide-sub').textContent = subText
+      btn.querySelector('.se-slide-title').textContent = firstTitle || 'Blank slide'
+      btn.querySelector('.se-slide-sub').textContent = secondText
       btn.addEventListener('click', () => selectSlide(idx))
       el.list.appendChild(btn)
     })
@@ -1145,7 +1293,7 @@ export function initSlideEditor() {
     if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' })
   }
 
-  function syncRibbon() {
+  function syncInspector() {
     const slide = currentSlide()
     const hasSlide = Boolean(slide)
 
@@ -1155,43 +1303,80 @@ export function initSlideEditor() {
     el.up.disabled = !hasSlide || selectedIndex <= 0
     el.down.disabled = !hasSlide || selectedIndex >= slides.length - 1
     el.del.disabled = !hasSlide || slides.length <= 1
+    el.clearSlide.disabled = !hasSlide
     el.counter.textContent = hasSlide ? `Slide ${selectedIndex + 1} / ${slides.length}` : 'Slide 0 / 0'
+
     const selected = selectedObject()
-    const selectedLabel = selected ? (selected.type === 'text' ? 'Text Box' : ELEMENT_LABELS[selected.type] || selected.type) : null
-    el.targetPill.textContent = `Editing: ${selectedLabel || ELEMENT_LABELS[activeElement] || 'Slide'}`
+    const isText = Boolean(selected && TEXT_TYPES.has(selected.type))
+    const isShape = Boolean(selected && SHAPE_TYPES.has(selected.type))
+    const isImage = Boolean(selected && selected.type === 'image')
+
+    el.deselectBtn.hidden = !selected
+    el.secArrange.hidden = !selected
+    el.secText.hidden = !isText
+    el.secShape.hidden = !isShape
+    el.secImage.hidden = !isImage
+    el.secSlide.hidden = Boolean(selected)
+
+    el.inspectorTitle.textContent = selected
+      ? (OBJECT_LABELS[selected.type] || 'Object')
+      : 'Slide & Background'
 
     if (!slide) return
 
+    if (isText) {
+      const st = getTextStyleForElement(slide, selected)
+      el.elFont.value = st.fontFamily || 'sans'
+      el.fontSize.value = String(Math.round(getFontSizeFraction(st) * 1080))
+      el.elBold.classList.toggle('is-active', Boolean(st.bold))
+      el.elItalic.classList.toggle('is-active', Boolean(st.italic))
+      el.elUnderline.classList.toggle('is-active', Boolean(st.underline))
+      el.elAlignBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.elAlign === (st.align || 'left')))
+      el.elColor.value = st.color || '#000000'
+      el.elOpacity.value = String(Number.isFinite(st.opacity) ? st.opacity : 1)
+      el.elOutlineColor.value = st.outlineColor || '#ffffff'
+      el.elOutlineWidth.value = String(Number.isFinite(st.outlineWidth) ? st.outlineWidth : 0.032)
+      el.elGradToggle.classList.toggle('is-active', Boolean(st.gradientEnabled))
+      el.elGradColor2.value = st.gradientColor2 || '#4FB3A9'
+      el.elShadowToggle.classList.toggle('is-active', Boolean(st.shadowEnabled))
+      el.elShadowColor.value = st.shadowColor || '#000000'
+      el.elShadowBlur.value = String(Number.isFinite(st.shadowBlur) ? st.shadowBlur : 12)
+      el.elShadowBlurVal.textContent = `${Number.isFinite(st.shadowBlur) ? st.shadowBlur : 12}px`
+      return
+    }
+
+    if (isShape) {
+      const st = { ...DEFAULT_SHAPE_STYLE, ...(selected.style || {}) }
+      const isLine = selected.type === 'line'
+      el.shapeFillRow.hidden = isLine
+      el.shapeRadiusRow.hidden = selected.type !== 'rect'
+      el.lineArrowRow.hidden = !isLine
+      el.shapeFill.value = st.fillColor
+      el.shapeFillOpacity.value = String(st.fillOpacity)
+      el.shapeStroke.value = st.strokeColor
+      el.shapeStrokeWidth.value = String(st.strokeWidth)
+      el.shapeStrokeOpacity.value = String(st.strokeOpacity)
+      el.shapeRadius.value = String(st.cornerRadius)
+      el.lineArrow.value = st.arrowEnd || 'none'
+      return
+    }
+
+    if (isImage) {
+      const st = selected.style || {}
+      el.objectImageFit.value = selected.fit || 'contain'
+      el.objectImageOpacity.value = String(Number.isFinite(st.opacity) ? st.opacity : 1)
+      el.objectImageRadius.value = String(Number.isFinite(st.cornerRadius) ? st.cornerRadius : 0)
+      return
+    }
+
     const style = resolveSlideStyle(slide)
-    const elStyle = getActiveElementStyle(slide)
-
-    el.layout.value = style.layout
-    el.padding.value = style.padding
-    el.dividerToggle.classList.toggle('is-active', style.showDivider)
-    el.accentColor.value = style.accentColor
-
-    el.elFont.value = elStyle.fontFamily
-    el.elSize.value = String(elStyle.sizeScale)
-    el.elSizeVal.textContent = `${elStyle.sizeScale.toFixed(2)}×`
-    el.elBold.classList.toggle('is-active', elStyle.bold)
-    el.elItalic.classList.toggle('is-active', elStyle.italic)
-    el.elUnderline.classList.toggle('is-active', elStyle.underline)
-    el.elColor.value = elStyle.color
-    el.elGradToggle.classList.toggle('is-active', elStyle.gradientEnabled)
-    el.elGradColor2.value = elStyle.gradientColor2
-    el.elShadowToggle.classList.toggle('is-active', elStyle.shadowEnabled)
-    el.elShadowColor.value = elStyle.shadowColor
-    el.elShadowBlur.value = String(elStyle.shadowBlur)
-    el.elShadowBlurVal.textContent = `${elStyle.shadowBlur}px`
-    el.elAlignBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.elAlign === elStyle.align))
-
     el.bgType.value = style.bgType
     el.bgColor.value = style.bgColor
     el.bgColor2.value = style.bgColor2
     el.bgAngle.value = String(style.bgAngle)
     el.bgAngleVal.textContent = `${style.bgAngle}°`
+    el.paperGrain.classList.toggle('is-active', style.paperGrain)
     el.bgFadeToggle.classList.toggle('is-active', style.bgFadeEnabled)
-    el.bgFadeToggle.setAttribute('aria-pressed', String(style.bgFadeEnabled))
     el.bgFadeColor.value = style.bgFadeColor
     el.bgFadeAngle.value = String(style.bgFadeAngle)
     el.bgFadeAngleVal.textContent = `${style.bgFadeAngle}°`
@@ -1199,10 +1384,6 @@ export function initSlideEditor() {
     el.bgFadeStartVal.textContent = `${Math.round(style.bgFadeStartOpacity * 100)}%`
     el.bgFadeEnd.value = String(style.bgFadeEndOpacity)
     el.bgFadeEndVal.textContent = `${Math.round(style.bgFadeEndOpacity * 100)}%`
-    for (const control of [el.bgFadeColor, el.bgFadeAngle, el.bgFadeStart, el.bgFadeEnd]) {
-      control.disabled = !style.bgFadeEnabled
-    }
-    el.paperGrain.classList.toggle('is-active', style.paperGrain)
     el.bgImgFit.value = style.bgImageFit
     el.bgImgOpacity.value = String(style.bgImageOpacity)
     el.bgOverlayOpacity.value = String(style.bgOverlayOpacity)
@@ -1211,124 +1392,185 @@ export function initSlideEditor() {
   }
 
   function selectSlide(index) {
-    inlineEditingKey = null
+    inlineEditingId = null
     selectedObjectId = null
+    dragState = null
     el.hitLayer.style.pointerEvents = 'none'
     selectedIndex = slides.length === 0 ? -1 : Math.max(0, Math.min(slides.length - 1, index))
     renderSlideList()
-    syncRibbon()
+    syncInspector()
     renderPreview()
   }
 
-  // Ribbon Home handlers
-  el.layout.addEventListener('change', () => { pushUndoSnapshot(); updateSlideStyleProp('layout', el.layout.value) })
-  el.padding.addEventListener('change', () => { pushUndoSnapshot(); updateSlideStyleProp('padding', el.padding.value) })
-  el.dividerToggle.addEventListener('click', () => {
+  // Clear current slide content (undoable, preserves background/style & 3D pose)
+  el.clearSlide.addEventListener('click', () => {
     const slide = currentSlide()
     if (!slide) return
+    const hasContent = (Array.isArray(slide.elements) && slide.elements.length > 0)
+      || Boolean(slide.title || slide.subtitle || slide.body || (Array.isArray(slide.bullets) && slide.bullets.length))
+    if (!hasContent) {
+      setStatus('Slide is already blank', 'saved')
+      return
+    }
     pushUndoSnapshot()
-    updateSlideStyleProp('showDivider', !resolveSlideStyle(slide).showDivider)
-  })
-  el.accentColor.addEventListener('input', () => updateSlideStyleProp('accentColor', el.accentColor.value))
-
-  el.elFont.addEventListener('change', () => { pushUndoSnapshot(); updateElementStyleProp('fontFamily', el.elFont.value) })
-  el.elSize.addEventListener('input', () => updateElementStyleProp('sizeScale', Number(el.elSize.value)))
-  el.sizeDec.addEventListener('click', () => {
-    const slide = currentSlide()
-    if (!slide) return
-    pushUndoSnapshot()
-    const cur = getActiveElementStyle(slide).sizeScale
-    updateElementStyleProp('sizeScale', Math.max(0.5, Number((cur - 0.1).toFixed(2))))
-  })
-  el.sizeInc.addEventListener('click', () => {
-    const slide = currentSlide()
-    if (!slide) return
-    pushUndoSnapshot()
-    const cur = getActiveElementStyle(slide).sizeScale
-    updateElementStyleProp('sizeScale', Math.min(2.5, Number((cur + 0.1).toFixed(2))))
-  })
-
-  el.elBold.addEventListener('click', () => {
-    const slide = currentSlide()
-    if (!slide) return
-    pushUndoSnapshot()
-    updateElementStyleProp('bold', !getActiveElementStyle(slide).bold)
-  })
-  el.elItalic.addEventListener('click', () => {
-    const slide = currentSlide()
-    if (!slide) return
-    pushUndoSnapshot()
-    updateElementStyleProp('italic', !getActiveElementStyle(slide).italic)
-  })
-  el.elUnderline.addEventListener('click', () => {
-    const slide = currentSlide()
-    if (!slide) return
-    pushUndoSnapshot()
-    updateElementStyleProp('underline', !getActiveElementStyle(slide).underline)
+    slide.schemaVersion = 2
+    slide.elements = []
+    delete slide.title
+    delete slide.subtitle
+    delete slide.body
+    delete slide.bullets
+    delete slide.legacyContent
+    selectedObjectId = null
+    inlineEditingId = null
+    persistSlides()
+    renderSlideList()
+    syncInspector()
+    renderPreview()
+    setStatus('Slide cleared (Ctrl+Z to undo)', 'saved')
   })
 
-  el.elColor.addEventListener('input', () => updateElementStyleProp('color', el.elColor.value))
-  el.elGradToggle.addEventListener('click', () => {
+  // Inspector Deselect
+  el.deselectBtn.addEventListener('click', () => {
+    selectedObjectId = null
+    syncInspector()
+    renderHitBoxes()
+  })
+
+  // Arrange
+  function moveSelectedLayer(direction) {
     const slide = currentSlide()
-    if (!slide) return
+    if (!slide?.elements || !selectedObjectId) return
+    const index = slide.elements.findIndex((item) => item.id === selectedObjectId)
+    const nextIndex = Math.max(0, Math.min(slide.elements.length - 1, index + direction))
+    if (index < 0 || nextIndex === index) return
     pushUndoSnapshot()
-    updateElementStyleProp('gradientEnabled', !getActiveElementStyle(slide).gradientEnabled)
-  })
-  el.elGradColor2.addEventListener('input', () => {
-    updateElementStyleProp('gradientColor2', el.elGradColor2.value)
-    updateElementStyleProp('gradientEnabled', true)
-  })
-  el.elShadowToggle.addEventListener('click', () => {
-    const slide = currentSlide()
-    if (!slide) return
-    pushUndoSnapshot()
-    updateElementStyleProp('shadowEnabled', !getActiveElementStyle(slide).shadowEnabled)
-  })
-  el.elShadowColor.addEventListener('input', () => {
-    updateElementStyleProp('shadowColor', el.elShadowColor.value)
-    updateElementStyleProp('shadowEnabled', true)
-  })
-  el.elShadowBlur.addEventListener('input', () => {
-    updateElementStyleProp('shadowBlur', Number(el.elShadowBlur.value))
-    updateElementStyleProp('shadowEnabled', true)
-  })
+    const [item] = slide.elements.splice(index, 1)
+    slide.elements.splice(nextIndex, 0, item)
+    persistSlides()
+    renderPreview()
+    syncInspector()
+  }
+  el.sendBack.addEventListener('click', () => moveSelectedLayer(-1))
+  el.bringFront.addEventListener('click', () => moveSelectedLayer(1))
 
-  el.elAlignBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      pushUndoSnapshot()
-      updateElementStyleProp('align', btn.dataset.elAlign)
-    })
-  })
-
-  el.editActiveText.addEventListener('click', () => {
-    const selected = selectedObject()
-    if (selected) openInlineEditor(selected.id)
-    else if (Array.isArray(currentSlide()?.elements)) createFreeformElement(activeElement === 'background' ? 'title' : activeElement === 'body' ? 'text' : activeElement)
-    else openInlineEditor(getTargetTextKey())
-  })
-
-  el.quickBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      createFreeformElement(btn.dataset.quickEl)
-    })
-  })
-
-  el.removeObject.addEventListener('click', () => {
+  function removeSelectedObject() {
     const slide = currentSlide()
     if (!slide?.elements || !selectedObjectId) return
     const index = slide.elements.findIndex((item) => item.id === selectedObjectId)
     if (index < 0) return
     pushUndoSnapshot()
-    const removed = slide.elements[index]
     slide.elements.splice(index, 1)
-    if (removed.legacy && slide.legacyContent) delete slide.legacyContent[removed.legacyKey]
     selectedObjectId = null
     persistSlides()
-    syncRibbon()
+    renderSlideList()
+    syncInspector()
     renderPreview()
+  }
+  el.removeObject.addEventListener('click', removeSelectedObject)
+
+  // Typography controls
+  el.elFont.addEventListener('change', () => {
+    const font = el.elFont.value.trim()
+    if (!font) return
+    pushUndoSnapshot()
+    updateSelectedStyleProp('fontFamily', font)
+  })
+  el.findFonts.addEventListener('click', async () => {
+    setStatus('Checking system fonts…', 'saved')
+    const result = await discoverLocalFonts()
+    populateFontDatalist(result.fonts)
+    setStatus(
+      result.granted
+        ? `${result.fonts.length} fonts loaded`
+        : 'Type any font name or allow font access',
+      result.granted ? 'saved' : 'unsaved',
+    )
+  })
+  el.fontSize.addEventListener('change', () => {
+    const px = Math.max(10, Math.min(220, Number(el.fontSize.value) || 43))
+    pushUndoSnapshot()
+    updateSelectedStyleProp('fontSize', Number((px / 1080).toFixed(4)))
+  })
+  el.elBold.addEventListener('click', () => {
+    const slide = currentSlide()
+    const selected = selectedObject()
+    if (!slide || !selected) return
+    pushUndoSnapshot()
+    updateSelectedStyleProp('bold', !getTextStyleForElement(slide, selected).bold)
+  })
+  el.elItalic.addEventListener('click', () => {
+    const slide = currentSlide()
+    const selected = selectedObject()
+    if (!slide || !selected) return
+    pushUndoSnapshot()
+    updateSelectedStyleProp('italic', !getTextStyleForElement(slide, selected).italic)
+  })
+  el.elUnderline.addEventListener('click', () => {
+    const slide = currentSlide()
+    const selected = selectedObject()
+    if (!slide || !selected) return
+    pushUndoSnapshot()
+    updateSelectedStyleProp('underline', !getTextStyleForElement(slide, selected).underline)
+  })
+  el.elAlignBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      pushUndoSnapshot()
+      updateSelectedStyleProp('align', btn.dataset.elAlign)
+    })
+  })
+  el.elColor.addEventListener('input', () => updateSelectedStyleProp('color', el.elColor.value))
+  el.elOpacity.addEventListener('input', () => updateSelectedStyleProp('opacity', Number(el.elOpacity.value)))
+  el.elOutlineColor.addEventListener('input', () => updateSelectedStyleProp('outlineColor', el.elOutlineColor.value))
+  el.elOutlineWidth.addEventListener('input', () => updateSelectedStyleProp('outlineWidth', Number(el.elOutlineWidth.value)))
+  el.elGradToggle.addEventListener('click', () => {
+    const slide = currentSlide()
+    const selected = selectedObject()
+    if (!slide || !selected) return
+    pushUndoSnapshot()
+    updateSelectedStyleProp('gradientEnabled', !getTextStyleForElement(slide, selected).gradientEnabled)
+  })
+  el.elGradColor2.addEventListener('input', () => {
+    updateSelectedStyleProp('gradientColor2', el.elGradColor2.value)
+    updateSelectedStyleProp('gradientEnabled', true)
+  })
+  el.elShadowToggle.addEventListener('click', () => {
+    const slide = currentSlide()
+    const selected = selectedObject()
+    if (!slide || !selected) return
+    pushUndoSnapshot()
+    updateSelectedStyleProp('shadowEnabled', !getTextStyleForElement(slide, selected).shadowEnabled)
+  })
+  el.elShadowColor.addEventListener('input', () => {
+    updateSelectedStyleProp('shadowColor', el.elShadowColor.value)
+    updateSelectedStyleProp('shadowEnabled', true)
+  })
+  el.elShadowBlur.addEventListener('input', () => {
+    updateSelectedStyleProp('shadowBlur', Number(el.elShadowBlur.value))
+    updateSelectedStyleProp('shadowEnabled', true)
   })
 
-  el.addImage.addEventListener('click', () => el.objectImageFile.click())
+  // Shape controls
+  el.shapeFill.addEventListener('input', () => updateSelectedStyleProp('fillColor', el.shapeFill.value))
+  el.shapeFillOpacity.addEventListener('input', () => updateSelectedStyleProp('fillOpacity', Number(el.shapeFillOpacity.value)))
+  el.shapeStroke.addEventListener('input', () => updateSelectedStyleProp('strokeColor', el.shapeStroke.value))
+  el.shapeStrokeWidth.addEventListener('change', () => updateSelectedStyleProp('strokeWidth', Math.max(0, Number(el.shapeStrokeWidth.value) || 0)))
+  el.shapeStrokeOpacity.addEventListener('input', () => updateSelectedStyleProp('strokeOpacity', Number(el.shapeStrokeOpacity.value)))
+  el.shapeRadius.addEventListener('input', () => updateSelectedStyleProp('cornerRadius', Number(el.shapeRadius.value)))
+  el.lineArrow.addEventListener('change', () => {
+    pushUndoSnapshot()
+    updateSelectedStyleProp('arrowEnd', el.lineArrow.value)
+  })
+
+  // Image element controls
+  el.addImage.addEventListener('click', () => {
+    replaceImageTargetId = null
+    el.objectImageFile.click()
+  })
+  el.replaceImage.addEventListener('click', () => {
+    if (!selectedObjectId) return
+    replaceImageTargetId = selectedObjectId
+    el.objectImageFile.click()
+  })
   el.objectImageFile.addEventListener('change', async () => {
     const file = el.objectImageFile.files?.[0]
     el.objectImageFile.value = ''
@@ -1337,34 +1579,62 @@ export function initSlideEditor() {
     try {
       pushUndoSnapshot()
       const assetId = await saveImageAsset(file)
-      const items = ensureFreeformElements(slide)
-      const index = items.length
+      const items = ensureElements(slide)
+      if (replaceImageTargetId) {
+        const target = items.find((c) => c.id === replaceImageTargetId && c.type === 'image')
+        replaceImageTargetId = null
+        if (target) {
+          target.assetId = assetId
+          persistSlides()
+          syncInspector()
+          renderPreview()
+          setStatus('Image replaced', 'saved')
+          return
+        }
+      }
       const item = {
-        id: `item_${Date.now().toString(36)}_${index}`,
+        id: `el_${Date.now().toString(36)}_${items.length}`,
         type: 'image',
         assetId,
-        x: 0.33,
-        y: 0.28,
-        w: 0.34,
-        h: 0.38,
+        fit: 'contain',
+        x: 0.30,
+        y: 0.24,
+        w: 0.40,
+        h: 0.44,
+        style: { opacity: 1, cornerRadius: 0 },
       }
       items.push(item)
       selectedObjectId = item.id
+      setTool('select')
       persistSlides()
+      renderSlideList()
+      syncInspector()
       renderPreview()
-      setStatus('Image added to slide', false)
+      setStatus('Image added to slide', 'saved')
     } catch {
-      setStatus('Could not save image offline', true)
+      setStatus('Could not save image offline', 'error')
     }
   })
 
-  // Background & Offline Image handlers
+  el.objectImageFit.addEventListener('change', () => {
+    const selected = selectedObject()
+    if (!selected || selected.type !== 'image') return
+    pushUndoSnapshot()
+    selected.fit = el.objectImageFit.value
+    persistSlides()
+    renderPreview()
+  })
+  el.objectImageOpacity.addEventListener('input', () => updateSelectedStyleProp('opacity', Number(el.objectImageOpacity.value)))
+  el.objectImageRadius.addEventListener('input', () => updateSelectedStyleProp('cornerRadius', Number(el.objectImageRadius.value)))
+
+  // Background controls
   el.bgType.addEventListener('change', () => { pushUndoSnapshot(); updateSlideStyleProp('bgType', el.bgType.value) })
   el.bgColor.addEventListener('input', () => updateSlideStyleProp('bgColor', el.bgColor.value))
   el.bgColor2.addEventListener('input', () => updateSlideStyleProp('bgColor2', el.bgColor2.value))
   el.bgAngle.addEventListener('input', () => updateSlideStyleProp('bgAngle', Number(el.bgAngle.value)))
   el.bgFadeToggle.addEventListener('click', () => {
     const style = resolveSlideStyle(currentSlide())
+    pushUndoSnapshot()
     updateSlideStyleProp('bgFadeEnabled', !style.bgFadeEnabled)
   })
   el.bgFadeColor.addEventListener('input', () => updateSlideStyleProp('bgFadeColor', el.bgFadeColor.value))
@@ -1390,11 +1660,11 @@ export function initSlideEditor() {
       const s = ensureSlideStyle(slide)
       s.bgImageId = assetId
       persistSlides()
-      syncRibbon()
+      syncInspector()
       renderPreview()
-      setStatus('Background image saved offline', false)
+      setStatus('Background image saved offline', 'saved')
     } catch {
-      setStatus('Could not save image offline', true)
+      setStatus('Could not save image offline', 'error')
     }
   })
 
@@ -1409,11 +1679,32 @@ export function initSlideEditor() {
     const oldId = slide.style.bgImageId
     delete slide.style.bgImageId
     persistSlides()
-    syncRibbon()
+    syncInspector()
     renderPreview()
     const stillUsed = slides.some((s) => s.style?.bgImageId === oldId)
     if (!stillUsed) deleteImageAsset(oldId)
   })
+
+  // Apply style to all slides (undoable)
+  function applyStyleToDeck(scope) {
+    const slide = currentSlide()
+    if (!slide) return
+    const selected = selectedObject()
+    const sourceTextStyle = selected && TEXT_TYPES.has(selected.type) ? selected.style : null
+    pushUndoSnapshot()
+    applyStyleToAllSlides(slides, slide, scope, sourceTextStyle)
+    persistSlides()
+    renderSlideList()
+    syncInspector()
+    renderPreview()
+    const msg = scope === 'all'
+      ? 'Background & text style applied to all slides'
+      : scope === 'background' ? 'Background applied to all slides' : 'Text style applied to all slides'
+    setStatus(msg, 'saved')
+  }
+  el.applyBgAll.addEventListener('click', () => applyStyleToDeck('background'))
+  el.applyTextAll.addEventListener('click', () => applyStyleToDeck('text'))
+  el.applyBothAll.addEventListener('click', () => applyStyleToDeck('all'))
 
   el.resetStyle.addEventListener('click', () => {
     const slide = currentSlide()
@@ -1421,10 +1712,30 @@ export function initSlideEditor() {
     pushUndoSnapshot()
     delete slide.style
     persistSlides()
-    syncRibbon()
+    syncInspector()
     renderPreview()
     renderSlideList()
   })
+
+  // Capture undo snapshot once before continuous slider/color drags
+  let inputSnapshotPending = false
+  const snapshotInputs = [
+    el.elColor, el.elOpacity, el.elOutlineColor, el.elOutlineWidth, el.elGradColor2, el.elShadowColor, el.elShadowBlur,
+    el.shapeFill, el.shapeFillOpacity, el.shapeStroke, el.shapeStrokeWidth, el.shapeStrokeOpacity, el.shapeRadius,
+    el.objectImageOpacity, el.objectImageRadius,
+    el.bgColor, el.bgColor2, el.bgAngle, el.bgFadeColor, el.bgFadeAngle,
+    el.bgFadeStart, el.bgFadeEnd, el.bgImgOpacity, el.bgOverlayOpacity, el.bgOverlayColor,
+  ]
+  const captureInputUndo = () => {
+    if (inputSnapshotPending) return
+    pushUndoSnapshot()
+    inputSnapshotPending = true
+  }
+  for (const input of snapshotInputs) {
+    input.addEventListener('pointerdown', captureInputUndo)
+    input.addEventListener('focus', captureInputUndo)
+    input.addEventListener('change', () => { inputSnapshotPending = false })
+  }
 
   // Deck Actions
   el.prev.addEventListener('click', () => selectSlide(selectedIndex - 1))
@@ -1434,6 +1745,8 @@ export function initSlideEditor() {
     pushUndoSnapshot()
     const insertAt = selectedIndex >= 0 ? selectedIndex + 1 : slides.length
     const entry = createNewSlideEntry(slides, selectedIndex)
+    entry.schemaVersion = 2
+    entry.elements = []
     applyPresentationBackgroundStyle([entry])
     slides.splice(insertAt, 0, entry)
     renumberSlides(slides)
@@ -1494,6 +1807,11 @@ export function initSlideEditor() {
     persistSlides()
     updateHistoryButtons()
     selectSlide(prev.selectedIndex)
+    if (prev.selectedObjectId) {
+      selectedObjectId = prev.selectedObjectId
+      syncInspector()
+      renderHitBoxes()
+    }
   }
 
   function performRedo() {
@@ -1504,23 +1822,34 @@ export function initSlideEditor() {
     persistSlides()
     updateHistoryButtons()
     selectSlide(next.selectedIndex)
+    if (next.selectedObjectId) {
+      selectedObjectId = next.selectedObjectId
+      syncInspector()
+      renderHitBoxes()
+    }
   }
 
   el.undo.addEventListener('click', performUndo)
   el.redo.addEventListener('click', performRedo)
 
-  // Import / Export
-  el.exportBtn.addEventListener('click', () => {
-    const jsonStr = JSON.stringify(slides, null, 2)
-    const blob = new Blob([jsonStr], { type: 'application/json' })
+  // Portable Backup Export / Import
+  el.exportBtn.addEventListener('click', async () => {
+    setStatus('Preparing deck backup…', 'saved')
+    const result = await exportDeckBundle(slides)
+    if (!result.ok) {
+      setStatus(`Backup incomplete: missing image data (${result.missingAssetIds.join(', ')})`, 'error')
+      return
+    }
+    const blob = new Blob([JSON.stringify(result.bundle)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = 'slides.json'
+    a.download = 'monolith-deck-backup.json'
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setStatus('Portable deck backup downloaded', 'saved')
   })
 
   el.importBtn.addEventListener('click', () => el.importFile.click())
@@ -1531,24 +1860,39 @@ export function initSlideEditor() {
     try {
       const text = await file.text()
       const parsed = JSON.parse(text)
-      if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isValidSlide)) {
-        setStatus('Invalid slides JSON file', true)
+      const result = await importDeckBundle(parsed)
+      if (!result.ok) {
+        setStatus(result.error || 'Could not import this deck backup', 'error')
+        return
+      }
+      migrateSlidesToV2(result.slides)
+      const saveResult = saveSlidesToStorage(result.slides, { slideSavedAt: Date.now() })
+      if (!saveResult.ok) {
+        setStatus('Could not save imported deck; current deck unchanged', 'error')
         return
       }
       pushUndoSnapshot()
-      restoreSlidesInto(slides, parsed)
-      normalizeSlidesToSixteenByNine(slides)
-      renumberSlides(slides)
-      persistSlides()
+      slides.splice(0, slides.length, ...result.slides.map(cloneSlideData))
+      hasUnsavedChanges = false
       selectSlide(0)
+      setStatus('Deck backup opened and saved', 'saved')
     } catch {
-      setStatus('Could not read JSON file', true)
+      setStatus('Could not read or restore this backup', 'error')
     }
   })
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     const isEditable = document.activeElement?.isContentEditable
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      saveNow()
+      return
+    }
+    if (e.key === 'Escape' && insertMode) {
+      setTool('select')
+      return
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       const tag = document.activeElement?.tagName
       if (['INPUT', 'TEXTAREA'].includes(tag) || isEditable) return
@@ -1567,6 +1911,37 @@ export function initSlideEditor() {
 
     const tag = document.activeElement?.tagName
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag) || isEditable) return
+
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selectedObjectId) {
+      e.preventDefault()
+      removeSelectedObject()
+      return
+    }
+
+    if (selectedObjectId && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+      const item = selectedObject()
+      if (!item) return
+      e.preventDefault()
+      pushUndoSnapshot()
+      const step = e.shiftKey ? 0.025 : 0.005
+      const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0
+      const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0
+      if (item.type === 'line' && Number.isFinite(item.x1)) {
+        item.x1 = Math.max(0, Math.min(1, item.x1 + dx))
+        item.y1 = Math.max(0, Math.min(1, item.y1 + dy))
+        item.x2 = Math.max(0, Math.min(1, item.x2 + dx))
+        item.y2 = Math.max(0, Math.min(1, item.y2 + dy))
+        item.x = Math.min(item.x1, item.x2)
+        item.y = Math.min(item.y1, item.y2)
+      } else {
+        item.x = Math.max(0, Math.min(1 - item.w, item.x + dx))
+        item.y = Math.max(0, Math.min(1 - item.h, item.y + dy))
+      }
+      persistSlides()
+      renderPreview()
+      return
+    }
+
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
       e.preventDefault()
       selectSlide(selectedIndex - 1)
@@ -1584,6 +1959,7 @@ export function initSlideEditor() {
       if (next && Array.isArray(next.slides) && restoreSlidesInto(slides, next.slides)) {
         normalizeSlidesToSixteenByNine(slides)
         selectSlide(selectedIndex)
+        setStatus('Updated from another MONOLITH window', 'saved')
       }
     } catch {
       // Ignore malformed payloads
