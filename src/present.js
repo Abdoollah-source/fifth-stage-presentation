@@ -42,10 +42,9 @@ export function initPresenter({
     } else if (
       isPresentMode
       && !afterPresentation
-      && panels.hasSlideVisuals?.(currentSlide)
-      && !panels.isSlideVisualsExpanded?.(currentSlide)
+      && panels.nextSlideVisualBatch?.(currentSlide)
     ) {
-      panels.expandSlideVisuals?.(currentSlide)
+      return
     } else if (currentSlide < panels.count - 1) {
       goToSlide(currentSlide + 1)
     } else if (isPresentMode && !afterPresentation) {
@@ -63,10 +62,8 @@ export function initPresenter({
     if (
       isPresentMode
       && currentSlide >= 0
-      && panels.hasSlideVisuals?.(currentSlide)
-      && panels.isSlideVisualsExpanded?.(currentSlide)
+      && panels.prevSlideVisualBatch?.(currentSlide)
     ) {
-      panels.collapseSlideVisuals?.(currentSlide)
       return
     }
     if (currentSlide > 0) {

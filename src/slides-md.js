@@ -15,6 +15,7 @@ const STYLE_KEY_MAP = new Set([
   'layout',
   'padding',
   'accent-color',
+  'batch-size',
 ])
 
 const updateListeners = new Set()
@@ -200,6 +201,10 @@ export function applyMarkdownSlides(targetSlides, mdText, baseTemplates = []) {
     }
     if (m['accent-color']) {
       baseStyle.accentColor = m['accent-color']
+    }
+    if (m['batch-size']) {
+      const bs = Number(m['batch-size'])
+      if (Number.isInteger(bs) && bs >= 1 && bs <= 4) baseStyle.batchSize = bs
     }
 
     baseStyle.fontFamily = font

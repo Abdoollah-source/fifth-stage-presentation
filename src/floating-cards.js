@@ -5,11 +5,11 @@ const TRANSITION_DURATION = 0.82
 const FORWARD_STAGGER = 0.045
 const COLLAPSE_STAGGER = 0.035
 
-// Matching neo-tactile-slide.html exact durations and negative phase offsets (up to 5 cards)
-const FLOAT_DURATIONS = [6.4, 7.2, 6.8, 7.6, 6.1]
-const FLOAT_PHASES = [-0.4, -2.1, -3.7, -5.2, -1.3]
-const SWEEP_DURATIONS = [6.2, 7.0, 6.6, 7.4, 5.9]
-const SWEEP_DELAYS = [0.4, 1.8, 3.2, 4.6, 2.5]
+// Organic idle durations & negative phase offsets
+const FLOAT_DURATIONS = [6.4, 7.2, 6.8, 7.6, 6.1, 7.0, 6.6, 7.4]
+const FLOAT_PHASES = [-0.4, -2.1, -3.7, -5.2, -1.3, -2.9, -4.4, -0.9]
+const SWEEP_DURATIONS = [6.2, 7.0, 6.6, 7.4, 5.9, 6.8, 6.4, 7.2]
+const SWEEP_DELAYS = [0.4, 1.8, 3.2, 4.6, 2.5, 0.9, 3.8, 1.4]
 
 const _cardGeometry = new THREE.PlaneGeometry(1, 1)
 
@@ -53,8 +53,8 @@ const CARD_FRAGMENT_SHADER = /* glsl */ `
   uniform float uRadius;
   uniform float uImageAspect;
   uniform float uOpacity;
-  uniform float uSweepProgress; // < 0 means resting, 0..1 means sweeping
-  uniform float uRimBoost;      // stronger top-left rim on cards 0 & 1
+  uniform float uSweepProgress;
+  uniform float uRimBoost;
 
   varying vec2 vUv;
 
@@ -69,12 +69,10 @@ const CARD_FRAGMENT_SHADER = /* glsl */ `
     float r = min(uRadius, min(halfSize.x, halfSize.y));
     float d = sdRoundedBox(p, halfSize, r);
 
-    // Razor-sharp SDF antialiasing at any scale
     float aa = max(fwidth(d), 0.0008);
     float alpha = 1.0 - smoothstep(-aa, aa, d);
     if (alpha <= 0.001 || uOpacity <= 0.001) discard;
 
-    // UV cover-crop so images never stretch across aspect-ratio changes
     float cardAspect = uSize.x / max(uSize.y, 0.0001);
     vec2 uvCentered = vUv - 0.5;
     if (cardAspect > uImageAspect) {
@@ -89,11 +87,9 @@ const CARD_FRAGMENT_SHADER = /* glsl */ `
       imgColor = texture2D(uMap, clamp(texUv, 0.001, 0.999)).rgb;
     }
 
-    // Subtle edge depth contrast
     float edgeDist = clamp(-d / min(halfSize.x, halfSize.y), 0.0, 1.0);
     imgColor *= mix(0.92, 1.0, smoothstep(0.0, 0.18, edgeDist));
 
-    // Specular bevel rim: bright icy-white upper-left, electric-cyan bottom-right
     float borderThickness = min(halfSize.x, halfSize.y) * 0.045;
     borderThickness = clamp(borderThickness, 0.0035, 0.016);
     float borderMask = 1.0 - smoothstep(0.0, aa * 1.5, abs(d + borderThickness * 0.5) - borderThickness * 0.5);
@@ -109,7 +105,6 @@ const CARD_FRAGMENT_SHADER = /* glsl */ `
 
     vec3 color = mix(imgColor, rimColor, borderMask * 0.82);
 
-    // Periodic diagonal specular light sweep (115 deg)
     if (uSweepProgress >= 0.0 && uSweepProgress <= 1.0) {
       float sweepAxis = (vUv.x * 0.85 + (1.0 - vUv.y) * 0.48);
       float sweepCenter = mix(-0.35, 1.65, uSweepProgress);
@@ -233,8 +228,32 @@ export function updateSlideOuterBloomGeometry(mesh, w, h) {
 }
 
 // =========================================================================
-// DYNAMIC COLLAGE & DOCK LAYOUTS (Zero Empty Gaps)
+// AUTOMATIC BATCHING & ASPECT-PRESERVING COLLAGE LAYOUTS
 // =========================================================================
+
+function computeBatches(count, preferredBatchSize = null) {
+  const batches = []
+  if (count <= 0) return batches
+
+  let batchSize
+  if (Number.isInteger(preferredBatchSize) && preferredBatchSize >= 1 && preferredBatchSize <= 4) {
+    batchSize = preferredBatchSize
+  } else if (count <= 3) {
+    batchSize = count
+  } else {
+    // 4+ images automatically split into clear 2-card batches (remainder 1 at end)
+    batchSize = 2
+  }
+
+  for (let start = 0; start < count; start += batchSize) {
+    const indices = []
+    for (let i = start; i < Math.min(count, start + batchSize); i++) {
+      indices.push(i)
+    }
+    batches.push(indices)
+  }
+  return batches
+}
 
 function fitAspectInBox(boxW, boxH, aspect) {
   const safeAspect = Math.max(0.1, Number(aspect) || 1)
@@ -259,7 +278,7 @@ function solveRowLayout(aspects, maxW, maxH, gap) {
 function computeCollageSlots(count, slideW, slideH, aspects = []) {
   const areaW = slideW * 0.86
   const areaH = slideH * 0.82
-  const gap = Math.min(slideW, slideH) * 0.028
+  const gap = Math.min(slideW, slideH) * 0.032
   const rBase = Math.min(slideW, slideH) * 0.028
   const getAspect = (i) => Math.max(0.1, Number(aspects[i]) || 1.0)
 
@@ -278,7 +297,6 @@ function computeCollageSlots(count, slideW, slideH, aspects = []) {
     })
   }
 
-  // Multi-row exact-aspect solver (guarantees zero cropping, zero stretching, zero overlap)
   const buildTwoRow = (topN) => {
     const topAspects = []
     const botAspects = []
@@ -296,7 +314,6 @@ function computeCollageSlots(count, slideW, slideH, aspects = []) {
     const topY = finalTotalH * 0.5
 
     const slots = []
-    const w0Total = row0.totalW * scale - gap * Math.max(0, topAspects.length - 1) * (scale - 1)
     let x0 = -(row0.items.reduce((s, it) => s + it.w * scale, 0) + gap * Math.max(0, topAspects.length - 1)) * 0.5
     for (const it of row0.items) {
       const w = it.w * scale
@@ -312,20 +329,14 @@ function computeCollageSlots(count, slideW, slideH, aspects = []) {
       slots.push({ x: x1 + w * 0.5, y: topY - h0 - gap - h * 0.5, w, h, radius: Math.min(rBase, Math.min(w, h) * 0.08) })
       x1 += w + gap
     }
-    void w0Total
     return slots
   }
 
   if (count === 3) {
-    // Compare 1-left + 2-stacked-right vs 2-top + 1-bottom and pick whichever gives larger total area
     const a0 = getAspect(0)
     const a1 = getAspect(1)
     const a2 = getAspect(2)
-
-    // Option A: 1 left, 2 stacked right
     const rightInvSum = (1 / a1) + (1 / a2)
-    // With shared right width wR: hR_total = wR * rightInvSum + gap <= areaH => wR_max = (areaH - gap) / rightInvSum
-    // And left card at height areaH has wL = areaH * a0; wL + gap + wR <= areaW
     const s = Math.min(1, (areaW - gap) / (areaH * a0 + (areaH - gap) / rightInvSum))
     const hL = areaH * s
     const wL = hL * a0
@@ -358,8 +369,8 @@ function computeCollageSlots(count, slideW, slideH, aspects = []) {
 function computeDockSlots(count, slideW, slideH) {
   const marginR = slideW * 0.045
   const marginB = slideH * 0.075
-  const tileSize = Math.min(slideH * 0.115, (slideW * 0.38) / Math.max(1, count))
-  const tileGap = tileSize * 0.22
+  const tileSize = Math.min(slideH * 0.115, (slideW * 0.46) / Math.max(1, count))
+  const tileGap = tileSize * 0.20
   const radius = tileSize * 0.22
   const rightEdge = slideW * 0.5 - marginR
   const centerY = -slideH * 0.5 + marginB + tileSize * 0.5
@@ -379,15 +390,16 @@ function computeDockSlots(count, slideW, slideH) {
   return { slots, tileSize, centerY, rightEdge }
 }
 
-function createDockCaptionTexture(count, renderer) {
+function createDockCaptionTexture(count, batchCount, renderer) {
   const canvas = document.createElement('canvas')
   canvas.width = 512
   canvas.height = 96
   const ctx = canvas.getContext('2d')
   ctx.clearRect(0, 0, 512, 96)
 
-  const label = `${count} ATTACHED VISUAL${count === 1 ? '' : 'S'}  →`
-  ctx.font = '600 24px "Segoe UI", system-ui, -apple-system, sans-serif'
+  const batchSuffix = batchCount > 1 ? ` (${batchCount} SETS)` : ''
+  const label = `${count} ATTACHED VISUAL${count === 1 ? '' : 'S'}${batchSuffix}  →`
+  ctx.font = '600 22px "Segoe UI", system-ui, -apple-system, sans-serif'
   ctx.textAlign = 'right'
   ctx.textBaseline = 'middle'
   ctx.shadowColor = 'rgba(4, 8, 16, 0.72)'
@@ -417,13 +429,16 @@ function createCardTextureFromImage(img, renderer) {
 }
 
 // =========================================================================
-// PUBLIC FACTORY: createSlideFloatingCards (Zero Mouse Interactions)
+// PUBLIC FACTORY: createSlideFloatingCards (Multi-Batch, Zero Mouse)
 // =========================================================================
 
 export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = {}) {
   const { entry, mesh } = panel
   const attachments = getAttachedImagesForSlide(entry)
   if (!attachments.length) return null
+
+  const preferredBatchSize = Number.isInteger(entry.style?.batchSize) ? entry.style.batchSize : null
+  const batches = computeBatches(attachments.length, preferredBatchSize)
 
   const root = new THREE.Group()
   root.name = `slide-${entry.n}-floating-cards`
@@ -445,9 +460,8 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
   root.add(scrimMesh)
 
   const dockInfo = computeDockSlots(attachments.length, entry.w, entry.h)
-  const collageSlots = computeCollageSlots(attachments.length, entry.w, entry.h)
 
-  const captionTex = createDockCaptionTexture(attachments.length, renderer)
+  const captionTex = createDockCaptionTexture(attachments.length, batches.length, renderer)
   if (onTextureUpload) captionTex.onUpdate = () => onTextureUpload(`slide ${entry.n} dock caption`)
   const captionMat = new THREE.MeshBasicMaterial({
     map: captionTex,
@@ -471,9 +485,17 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
   const cards = []
   const scaleRef = entry.w / 5.5
 
+  // Map each card index to its batch (1..batches.length) and position within that batch
+  const cardBatchMap = new Map()
+  batches.forEach((indices, bIdx) => {
+    indices.forEach((cardIdx, posInBatch) => {
+      cardBatchMap.set(cardIdx, { batchNumber: bIdx + 1, posInBatch, batchLen: indices.length })
+    })
+  })
+
   attachments.forEach((att, idx) => {
     const dock = dockInfo.slots[idx]
-    const collage = collageSlots[idx]
+    const batchMeta = cardBatchMap.get(idx) || { batchNumber: 1, posInBatch: idx, batchLen: attachments.length }
 
     const cardMat = new THREE.ShaderMaterial({
       vertexShader: CARD_VERTEX_SHADER,
@@ -486,7 +508,7 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
         uImageAspect: { value: 1.0 },
         uOpacity: { value: 1.0 },
         uSweepProgress: { value: -1.0 },
-        uRimBoost: { value: idx < 2 ? 1.0 : 0.0 },
+        uRimBoost: { value: batchMeta.posInBatch < 2 ? 1.0 : 0.0 },
       },
       transparent: true,
       depthWrite: false,
@@ -522,16 +544,21 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
     const cardState = {
       index: idx,
       attachment: att,
+      batchNumber: batchMeta.batchNumber,
+      posInBatch: batchMeta.posInBatch,
+      batchLen: batchMeta.batchLen,
       cardMesh,
       cardMat,
       shadowMesh,
       shadowMat,
       dock,
-      collage,
+      collage: dock,
       texture: null,
       imageAspect: 1.0,
       eased: 0,
       startEased: 0,
+      targetEased: 0,
+      animDelay: 0,
       floatDur: FLOAT_DURATIONS[idx % FLOAT_DURATIONS.length],
       floatPhase: FLOAT_PHASES[idx % FLOAT_PHASES.length],
       sweepDur: SWEEP_DURATIONS[idx % SWEEP_DURATIONS.length],
@@ -563,44 +590,8 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
     cards.push(cardState)
   })
 
-  let expanded = false
-  let animElapsed = 0
-  let animActive = false
-  let animDirection = 0
-  let slideFadeAlpha = 1
-  let isPresent = false
-
-  function setExpanded(nextExpanded, { instant = false } = {}) {
-    const target = Boolean(nextExpanded)
-    if (expanded === target && !instant) return
-    expanded = target
-    if (instant) {
-      animActive = false
-      animDirection = 0
-      animElapsed = 0
-      const p = expanded ? 1 : 0
-      for (const c of cards) {
-        c.eased = p
-        c.startEased = p
-      }
-      return
-    }
-    animActive = true
-    animDirection = expanded ? 1 : -1
-    animElapsed = 0
-    for (const c of cards) {
-      c.startEased = c.eased
-    }
-  }
-
   function updateLayoutSizes() {
     const nextDock = computeDockSlots(attachments.length, entry.w, entry.h)
-    const nextCollage = computeCollageSlots(
-      attachments.length,
-      entry.w,
-      entry.h,
-      cards.map((c) => c.imageAspect),
-    )
     scrimMesh.geometry.dispose()
     scrimMesh.geometry = new THREE.PlaneGeometry(entry.w, entry.h)
     const ch = entry.h * 0.055
@@ -614,8 +605,74 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
     )
     cards.forEach((c, i) => {
       c.dock = nextDock.slots[i]
-      c.collage = nextCollage[i]
     })
+    for (const batchIndices of batches) {
+      const batchAspects = batchIndices.map((i) => cards[i].imageAspect)
+      const batchSlots = computeCollageSlots(batchIndices.length, entry.w, entry.h, batchAspects)
+      batchIndices.forEach((cardIdx, posInBatch) => {
+        cards[cardIdx].collage = batchSlots[posInBatch]
+      })
+    }
+  }
+  updateLayoutSizes()
+
+  let activeBatch = 0 // 0 = Overview, 1..batches.length = Expanded Batch
+  let animElapsed = 0
+  let animActive = false
+  let slideFadeAlpha = 1
+  let isPresent = false
+
+  function setActiveBatch(nextBatch, { instant = false } = {}) {
+    const clamped = Math.max(0, Math.min(batches.length, nextBatch))
+    if (activeBatch === clamped && !instant) return
+    activeBatch = clamped
+
+    if (instant) {
+      animActive = false
+      animElapsed = 0
+      for (const c of cards) {
+        const tVal = c.batchNumber === activeBatch ? 1 : 0
+        c.eased = tVal
+        c.startEased = tVal
+        c.targetEased = tVal
+        c.animDelay = 0
+      }
+      return
+    }
+
+    animActive = true
+    animElapsed = 0
+    for (const c of cards) {
+      c.startEased = c.eased
+      c.targetEased = c.batchNumber === activeBatch ? 1 : 0
+      if (c.targetEased > c.startEased) {
+        c.animDelay = c.posInBatch * FORWARD_STAGGER
+      } else if (c.targetEased < c.startEased) {
+        c.animDelay = (c.batchLen - 1 - c.posInBatch) * COLLAPSE_STAGGER
+      } else {
+        c.animDelay = 0
+      }
+    }
+  }
+
+  function setExpanded(nextExpanded, opts = {}) {
+    setActiveBatch(nextExpanded ? 1 : 0, opts)
+  }
+
+  function nextBatch() {
+    if (activeBatch < batches.length) {
+      setActiveBatch(activeBatch + 1)
+      return true
+    }
+    return false
+  }
+
+  function prevBatch() {
+    if (activeBatch > 0) {
+      setActiveBatch(activeBatch - 1)
+      return true
+    }
+    return false
   }
 
   function update(dt, t, presentMode, panelFadeOpacity) {
@@ -627,35 +684,33 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
     if (animActive) {
       animElapsed += Math.max(0, dt)
       let allDone = true
-      const count = cards.length
-      const endTarget = animDirection > 0 ? 1 : 0
-      for (let i = 0; i < count; i++) {
-        const c = cards[i]
-        const delay = animDirection > 0
-          ? i * FORWARD_STAGGER
-          : (count - 1 - i) * COLLAPSE_STAGGER
-        const localT = Math.max(0, Math.min(1, (animElapsed - delay) / TRANSITION_DURATION))
+      for (const c of cards) {
+        if (Math.abs(c.targetEased - c.startEased) < 1e-4) {
+          c.eased = c.targetEased
+          continue
+        }
+        const localT = Math.max(0, Math.min(1, (animElapsed - c.animDelay) / TRANSITION_DURATION))
         const easedT = sampleExpoEaseOut(localT)
-        c.eased = THREE.MathUtils.lerp(c.startEased, endTarget, easedT)
+        c.eased = THREE.MathUtils.lerp(c.startEased, c.targetEased, easedT)
         if (localT < 1) allDone = false
       }
       if (allDone) animActive = false
     }
 
-    let avgEased = 0
-    for (let i = 0; i < cards.length; i++) {
-      avgEased += cards[i].eased
+    // Slide recede factor stays smoothly at 1.0 across batch-to-batch transitions
+    let maxEased = 0
+    for (const c of cards) {
+      if (c.eased > maxEased) maxEased = c.eased
     }
-    avgEased /= cards.length
 
-    scrimMesh.visible = avgEased > 0.002
-    scrimMat.uniforms.uOpacity.value = avgEased * slideFadeAlpha
+    scrimMesh.visible = maxEased > 0.002
+    scrimMat.uniforms.uOpacity.value = maxEased * slideFadeAlpha
 
-    const captionOpacity = Math.max(0, 1 - avgEased * 2.2) * 0.92 * slideFadeAlpha
+    const captionOpacity = Math.max(0, 1 - maxEased * 2.2) * 0.92 * slideFadeAlpha
     captionMesh.visible = captionOpacity > 0.005
     captionMat.opacity = captionOpacity
     captionMesh.position.z = 0.032
-    captionMesh.position.y = dockInfo.centerY + dockInfo.tileSize * 0.5 + (entry.h * 0.055) * 0.72 - avgEased * 0.03
+    captionMesh.position.y = dockInfo.centerY + dockInfo.tileSize * 0.5 + (entry.h * 0.055) * 0.72 - maxEased * 0.03
 
     for (let i = 0; i < cards.length; i++) {
       const c = cards[i]
@@ -667,44 +722,51 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
       const x = THREE.MathUtils.lerp(c.dock.x, c.collage.x, eased)
       const y = THREE.MathUtils.lerp(c.dock.y, c.collage.y, eased)
 
-      // Physical +Z separation in front of the slide plane (z = 0) + flight arc
+      // Physical +Z separation in front of the slide plane (z = 0) + subtle flight arc
       const dockZ = 0.048 * scaleRef
-      const collageZ = (0.34 + (i % 5) * 0.035) * scaleRef
-      const flightArcZ = Math.sin(eased * Math.PI) * 0.08 * scaleRef
+      const collageZ = (0.34 + (c.posInBatch % 4) * 0.035) * scaleRef
+      const flightArcZ = Math.sin(eased * Math.PI) * 0.06 * scaleRef
       const baseZ = THREE.MathUtils.lerp(dockZ, collageZ, eased) + flightArcZ
 
-      // Organic idle levitation matching neo-tactile-slide.html
+      // Softer, calmer organic idle levitation
       const phase = ((t - c.floatPhase) / c.floatDur) * Math.PI * 2
       const idleWave = Math.sin(phase)
-      const idleTilt = Math.cos(phase) * 0.015
+      const idleTilt = Math.cos(phase) * 0.006
 
-      const floatAmpY = THREE.MathUtils.lerp(0.022, 0.064, eased) * scaleRef
-      const floatAmpZ = THREE.MathUtils.lerp(0.014, 0.048, eased) * scaleRef
+      const floatAmpY = THREE.MathUtils.lerp(0.009, 0.024, eased) * scaleRef
+      const floatAmpZ = THREE.MathUtils.lerp(0.006, 0.018, eased) * scaleRef
 
       const finalY = y + idleWave * floatAmpY
       const finalZ = baseZ + idleWave * floatAmpZ
-      const flightTiltX = -Math.sin(eased * Math.PI) * 0.04
+      const flightTiltX = -Math.sin(eased * Math.PI) * 0.032
 
+      // Keep active/lifting cards above folding/docked cards
+      const isActiveCard = c.batchNumber === activeBatch
       c.cardMesh.position.set(x, finalY, finalZ)
       c.cardMesh.scale.set(w, h, 1)
-      c.cardMesh.rotation.set(idleWave * 0.018 + flightTiltX, -idleWave * 0.016, idleTilt)
-      c.cardMesh.renderOrder = 6 + i
+      c.cardMesh.rotation.set(idleWave * 0.007 + flightTiltX, -idleWave * 0.006, idleTilt)
+      c.cardMesh.renderOrder = isActiveCard ? 16 + c.posInBatch : (eased > 0.01 ? 10 + c.posInBatch : 5 + i)
+
+      // Docked non-active cards dim gently while a batch is expanded so they never distract
+      const cardOpacity = slideFadeAlpha * (activeBatch > 0 && !isActiveCard
+        ? THREE.MathUtils.lerp(0.22, 1.0, eased)
+        : 1.0)
 
       c.cardMat.uniforms.uSize.value.set(w, h)
       c.cardMat.uniforms.uRadius.value = r
-      c.cardMat.uniforms.uOpacity.value = slideFadeAlpha
+      c.cardMat.uniforms.uOpacity.value = cardOpacity
 
-      // Periodic diagonal specular light sweep (sweeps during last 50% of cycle)
+      // Periodic diagonal specular light sweep
       const cycle = (((t + c.sweepDelay) % c.sweepDur) + c.sweepDur) % c.sweepDur / c.sweepDur
       c.cardMat.uniforms.uSweepProgress.value = cycle >= 0.50 ? (cycle - 0.50) / 0.50 : -1.0
 
       // Counter-phase cast shadow on the frosted glass plane (z = 0.022)
       const heightRatio = (finalZ - dockZ) / Math.max(0.001, collageZ - dockZ)
-      const shadowOffsetX = (0.036 + 0.115 * heightRatio + idleWave * 0.042) * scaleRef
-      const shadowOffsetY = -(0.046 + 0.155 * heightRatio + idleWave * 0.052) * scaleRef
-      const shadowSoftness = (0.048 + 0.125 * heightRatio + idleWave * 0.030) * scaleRef
-      const shadowScale = Math.max(0.84, 0.96 - 0.05 * idleWave)
-      const shadowOpacity = Math.max(0.24, (0.74 - 0.22 * idleWave) * slideFadeAlpha)
+      const shadowOffsetX = (0.036 + 0.115 * heightRatio + idleWave * 0.018) * scaleRef
+      const shadowOffsetY = -(0.046 + 0.155 * heightRatio + idleWave * 0.022) * scaleRef
+      const shadowSoftness = (0.048 + 0.125 * heightRatio + idleWave * 0.014) * scaleRef
+      const shadowScale = Math.max(0.86, 0.96 - 0.025 * idleWave)
+      const shadowOpacity = Math.max(0.24, (0.74 - 0.10 * idleWave) * cardOpacity)
 
       c.shadowMesh.position.set(x + shadowOffsetX, y + shadowOffsetY, 0.022)
       c.shadowMesh.scale.set(
@@ -718,7 +780,7 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
       c.shadowMat.uniforms.uOpacity.value = shadowOpacity
     }
 
-    return avgEased
+    return maxEased
   }
 
   function dispose() {
@@ -739,12 +801,19 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
     get count() {
       return cards.length
     },
-    isExpanded: () => expanded,
+    getBatchCount: () => batches.length,
+    getActiveBatch: () => activeBatch,
+    isExpanded: () => activeBatch > 0,
     isAnimating: () => animActive,
+    hasNextBatch: () => activeBatch < batches.length,
+    hasPrevBatch: () => activeBatch > 0,
+    nextBatch,
+    prevBatch,
+    setActiveBatch,
     setExpanded,
     update,
     updateLayoutSizes,
-    getFocusZOffset: () => (expanded ? 0.34 * scaleRef : 0),
+    getFocusZOffset: () => (activeBatch > 0 ? 0.34 * scaleRef : 0),
     dispose,
   }
 }

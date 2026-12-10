@@ -844,9 +844,9 @@ export function createSlidePanels({
     const vFovRad = THREE.MathUtils.degToRad(camera.fov)
     const aspect = camera.aspect || window.innerWidth / window.innerHeight
 
-    // Distance so panel fills about 80% of viewport in whichever axis is tighter
-    const dH = entry.h / (2 * Math.tan(vFovRad / 2) * 0.8)
-    const dW = entry.w / (2 * Math.tan(vFovRad / 2) * aspect * 0.8)
+    // Distance so panel fills about 90% of viewport in whichever axis is tighter
+    const dH = entry.h / (2 * Math.tan(vFovRad / 2) * 0.90)
+    const dW = entry.w / (2 * Math.tan(vFovRad / 2) * aspect * 0.90)
     const d = Math.max(dH, dW)
 
     _tempNormal.set(0, 0, 1).applyQuaternion(mesh.quaternion)
@@ -1301,6 +1301,16 @@ export function createSlidePanels({
     return true
   }
 
+  function nextSlideVisualBatch(index) {
+    const p = panels[index]
+    return Boolean(p?.floatingCards?.nextBatch())
+  }
+
+  function prevSlideVisualBatch(index) {
+    const p = panels[index]
+    return Boolean(p?.floatingCards?.prevBatch())
+  }
+
   function collapseSlideVisuals(index, { instant = false } = {}) {
     const p = panels[index]
     if (!p?.floatingCards) return false
@@ -1387,6 +1397,8 @@ export function createSlidePanels({
     hasSlideVisuals,
     isSlideVisualsExpanded,
     expandSlideVisuals,
+    nextSlideVisualBatch,
+    prevSlideVisualBatch,
     collapseSlideVisuals,
     collapseAllVisuals,
     handleVisualClick,

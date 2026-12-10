@@ -100,6 +100,31 @@ layout: top
 padding: normal
 accent-color: #63efff
 
+# Hysteroscopy: Indications
+
+- Abnormal bleeding: heavy, intermenstrual, postcoital, postmenopausal.
+- Postmenopausal bleeding: endometrium over 4 mm needs hysteroscopy and/or biopsy.
+- Suspected uterine malformation or Asherman syndrome (intrauterine adhesions).
+- Operative: polyps, submucosal fibroids, adhesiolysis.
+- Guideline adds: retained pregnancy tissue; intrauterine device (IUD) retrieval.
+Sources: [1: Ch 12, 15, 17], [18, 19]
+
+---
+
+title-size: 1.0
+subtitle-size: 1.0
+body-size: 1.0
+title-color: #ffffff
+subtitle-color: #ffffff
+body-color: #ffffff
+title-font: sans
+subtitle-font: serif
+body-font: sans
+align: left
+layout: top
+padding: normal
+accent-color: #63efff
+
 # Contraindications, Patient Selection and Conversion
 
 - Book: contraindications exist but are not listed.
@@ -200,14 +225,84 @@ layout: top
 padding: normal
 accent-color: #63efff
 
-# Myomectomy and Endometriosis
+# Laparoscopic Myomectomy
 
 - Myomectomy preferred to preserve fertility; laparoscopy increasingly used.
 - Consent: about 1% risk of unplanned hysterectomy from bleeding.
 - Consent: power morcellation may spread occult sarcoma; consider containment.
+Sources: [1: Ch 11, 12], [8]
+
+---
+
+title-size: 1.0
+subtitle-size: 1.0
+body-size: 1.0
+title-color: #ffffff
+subtitle-color: #ffffff
+body-color: #ffffff
+title-font: sans
+subtitle-font: serif
+body-font: sans
+align: left
+layout: top
+padding: normal
+accent-color: #63efff
+
+# Assessment, Polypectomy, and Myomectomy
+
+- Record endometrium, both tubal ostia, and cavity pathology.
+- Polypectomy: mechanical removal preferred over miniature bipolar.
+- Submucosal fibroid: hysteroscopic resection preserves the uterus.
+- Start at the free margin; progress toward the implantation base.
+- Inspect the base; avoid thermal injury to healthy myometrium.
+Sources: [1: Ch 12], [19, 22]
+
+---
+
+title-size: 1.0
+subtitle-size: 1.0
+body-size: 1.0
+title-color: #ffffff
+subtitle-color: #ffffff
+body-color: #ffffff
+title-font: sans
+subtitle-font: serif
+body-font: sans
+align: left
+layout: top
+padding: normal
+accent-color: #63efff
+
+# Choosing the Route for Fibroids
+
+- Book: submucosal, intramural, subserosal, or cervical.
+- Submucosal: hysteroscopic. Intramural and subserosal: laparoscopic or open.
+- International Federation of Gynecology and Obstetrics (FIGO) types 0–3: hysteroscopic.
+- FIGO 4–7, and some large type 2–3 (over 3–5 cm): abdominal.
+- FIGO type 3 hysteroscopic resection needs experienced surgeons.
+Sources: [1: Ch 12], [8, 22]
+
+---
+
+title-size: 1.0
+subtitle-size: 1.0
+body-size: 1.0
+title-color: #ffffff
+subtitle-color: #ffffff
+body-color: #ffffff
+title-font: sans
+subtitle-font: serif
+body-font: sans
+align: left
+layout: top
+padding: normal
+accent-color: #63efff
+
+# Endometriosis
+
 - Endometrioma: excise or ablate the cyst lining; do not just drain.
 - Pain recurs in up to 30%; hormonal treatment does not improve fertility.
-Sources: [1: Ch 11, 12], [8, 14]
+Sources: [1: Ch 11, 12], [14]
 
 ---
 
@@ -225,14 +320,14 @@ layout: top
 padding: normal
 accent-color: #63efff
 
-# Laparoscopic Complications: Prevention and Recognition
+# Endometrial Ablation
 
-- Book: rare bowel and major vessel injury; empty the bladder first.
-- 41% of bowel injuries found after 1 day; all deaths followed delayed recognition.
-- Energy injury: thermal spread, insulation failure, direct and capacitive coupling.
-- Prevent: lowest power, short bursts, tip visible; clips or sutures near vital structures.
-- Identify the ureter; laparoscopic hysterectomy: urinary-tract injury odds ratio (OR) 2.16 (95% confidence interval [CI] 1.19–3.93).
-Sources: [1: Ch 17], [13, 15, 16, 17]
+- For heavy menstrual bleeding when medical treatment fails.
+- Suitable: uterus up to 10 weeks' size, fibroids under 3 cm.
+- Only if family complete: risk of prematurity and placenta accreta spectrum.
+- Endometrial biopsy first, to confirm normal histology.
+- First-generation resection and rollerball largely replaced.
+Sources: [1: Ch 4]
 
 ---
 
@@ -250,14 +345,14 @@ layout: top
 padding: normal
 accent-color: #63efff
 
-# Hysteroscopy: Indications
+# Comparative Outcomes: Myomectomy and Hysterectomy
 
-- Abnormal bleeding: heavy, intermenstrual, postcoital, postmenopausal.
-- Postmenopausal bleeding: endometrium over 4 mm needs hysteroscopy and/or biopsy.
-- Suspected uterine malformation or Asherman syndrome (intrauterine adhesions).
-- Operative: polyps, submucosal fibroids, adhesiolysis.
-- Guideline adds: retained pregnancy tissue; intrauterine device (IUD) retrieval.
-Sources: [1: Ch 12, 15, 17], [18, 19]
+- Laparoscopic myomectomy: less early pain than open.
+- Blood-loss difference between myomectomy approaches: inconclusive.
+- Vaginal and laparoscopic hysterectomy: faster recovery than abdominal.
+- Book: laparoscopy is the default route; vaginal for prolapse.
+- Guidelines: vaginal when feasible, then laparoscopy; laparoscopy raises ureteric injury risk.
+Sources: [1: Ch 17], [8, 9, 15]
 
 ---
 
@@ -349,56 +444,6 @@ layout: top
 padding: normal
 accent-color: #63efff
 
-# Assessment, Polypectomy, and Myomectomy
-
-- Record endometrium, both tubal ostia, and cavity pathology.
-- Polypectomy: mechanical removal preferred over miniature bipolar.
-- Submucosal fibroid: hysteroscopic resection preserves the uterus.
-- Start at the free margin; progress toward the implantation base.
-- Inspect the base; avoid thermal injury to healthy myometrium.
-Sources: [1: Ch 12], [19, 22]
-
----
-
-title-size: 1.0
-subtitle-size: 1.0
-body-size: 1.0
-title-color: #ffffff
-subtitle-color: #ffffff
-body-color: #ffffff
-title-font: sans
-subtitle-font: serif
-body-font: sans
-align: left
-layout: top
-padding: normal
-accent-color: #63efff
-
-# Endometrial Ablation
-
-- For heavy menstrual bleeding when medical treatment fails.
-- Suitable: uterus up to 10 weeks' size, fibroids under 3 cm.
-- Only if family complete: risk of prematurity and placenta accreta spectrum.
-- Endometrial biopsy first, to confirm normal histology.
-- First-generation resection and rollerball largely replaced.
-Sources: [1: Ch 4]
-
----
-
-title-size: 1.0
-subtitle-size: 1.0
-body-size: 1.0
-title-color: #ffffff
-subtitle-color: #ffffff
-body-color: #ffffff
-title-font: sans
-subtitle-font: serif
-body-font: sans
-align: left
-layout: top
-padding: normal
-accent-color: #63efff
-
 # Office Hysteroscopy
 
 - Dedicated service in a private, equipped treatment room.
@@ -424,6 +469,31 @@ layout: top
 padding: normal
 accent-color: #63efff
 
+# Laparoscopic Complications: Prevention and Recognition
+
+- Book: rare bowel and major vessel injury; empty the bladder first.
+- 41% of bowel injuries found after 1 day; all deaths followed delayed recognition.
+- Energy injury: thermal spread, insulation failure, direct and capacitive coupling.
+- Prevent: lowest power, short bursts, tip visible; clips or sutures near vital structures.
+- Identify the ureter; laparoscopic hysterectomy: urinary-tract injury odds ratio (OR) 2.16 (95% confidence interval [CI] 1.19–3.93).
+Sources: [1: Ch 17], [13, 15, 16, 17]
+
+---
+
+title-size: 1.0
+subtitle-size: 1.0
+body-size: 1.0
+title-color: #ffffff
+subtitle-color: #ffffff
+body-color: #ffffff
+title-font: sans
+subtitle-font: serif
+body-font: sans
+align: left
+layout: top
+padding: normal
+accent-color: #63efff
+
 # Hysteroscopic Complications: Recognition and Management
 
 - Book: uterine perforation, cervical damage, ascending infection.
@@ -432,56 +502,6 @@ accent-color: #63efff
 - Bleeding: bimanual compression; balloon tamponade if persistent.
 - Gas embolism: prime scope and tubing; suspect sudden desaturation or collapse.
 Sources: [1: Ch 17], [19, 20, 21, 22]
-
----
-
-title-size: 1.0
-subtitle-size: 1.0
-body-size: 1.0
-title-color: #ffffff
-subtitle-color: #ffffff
-body-color: #ffffff
-title-font: sans
-subtitle-font: serif
-body-font: sans
-align: left
-layout: top
-padding: normal
-accent-color: #63efff
-
-# Choosing the Route for Fibroids
-
-- Book: submucosal, intramural, subserosal, or cervical.
-- Submucosal: hysteroscopic. Intramural and subserosal: laparoscopic or open.
-- International Federation of Gynecology and Obstetrics (FIGO) types 0–3: hysteroscopic.
-- FIGO 4–7, and some large type 2–3 (over 3–5 cm): abdominal.
-- FIGO type 3 hysteroscopic resection needs experienced surgeons.
-Sources: [1: Ch 12], [8, 22]
-
----
-
-title-size: 1.0
-subtitle-size: 1.0
-body-size: 1.0
-title-color: #ffffff
-subtitle-color: #ffffff
-body-color: #ffffff
-title-font: sans
-subtitle-font: serif
-body-font: sans
-align: left
-layout: top
-padding: normal
-accent-color: #63efff
-
-# Comparative Outcomes: Myomectomy and Hysterectomy
-
-- Laparoscopic myomectomy: less early pain than open.
-- Blood-loss difference between myomectomy approaches: inconclusive.
-- Vaginal and laparoscopic hysterectomy: faster recovery than abdominal.
-- Book: laparoscopy is the default route; vaginal for prolapse.
-- Guidelines: vaginal when feasible, then laparoscopy; laparoscopy raises ureteric injury risk.
-Sources: [1: Ch 17], [8, 9, 15]
 
 ---
 

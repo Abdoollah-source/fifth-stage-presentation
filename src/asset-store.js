@@ -2,8 +2,6 @@ const DB_NAME = 'monolith-presentation-assets'
 const STORE_NAME = 'images'
 const DB_VERSION = 1
 
-const MAX_SLIDE_IMAGES = 5
-
 const bundledSlideImageModules = import.meta.glob(
   '../resources/images/**/*.{jpg,jpeg,png,JPG,JPEG,PNG}',
   { eager: true, import: 'default' },
@@ -31,11 +29,8 @@ for (const [path, url] of Object.entries(bundledSlideImageModules)) {
   bundledImagesBySlide.set(slideNumber, list)
 }
 
-for (const [slideNumber, list] of bundledImagesBySlide.entries()) {
+for (const list of bundledImagesBySlide.values()) {
   list.sort((a, b) => a.filename.localeCompare(b.filename, undefined, { numeric: true, sensitivity: 'base' }))
-  if (list.length > MAX_SLIDE_IMAGES) {
-    bundledImagesBySlide.set(slideNumber, list.slice(0, MAX_SLIDE_IMAGES))
-  }
 }
 
 export function getAttachedImagesForSlide(entry) {
@@ -88,7 +83,7 @@ export function getAttachedImagesForSlide(entry) {
     }
   }
 
-  return result.slice(0, MAX_SLIDE_IMAGES)
+  return result
 }
 
 let dbPromise = null
