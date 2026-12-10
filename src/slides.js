@@ -5,8 +5,6 @@ import { renderSlideToCanvas } from './slide-renderer.js'
 import { applyPresentationBackgroundStyle, hasSlideCustomAppearance } from './slide-store.js'
 import {
   createSlideFloatingCards,
-  createSlideOuterBloomMesh,
-  updateSlideOuterBloomGeometry,
 } from './floating-cards.js'
 
 // Reusable math objects (no per-frame allocations)
@@ -426,10 +424,6 @@ export function createSlidePanels({
     tintMesh.visible = currentMode === 'present'
     mesh.add(tintMesh)
 
-    const bloomMesh = createSlideOuterBloomMesh(entry.w, entry.h)
-    bloomMesh.visible = currentMode === 'present'
-    mesh.add(bloomMesh)
-
     const numberTexture = createCornerNumberTexture(entry.n, { renderer, onTextureUpload })
     const numberMaterial = new THREE.MeshBasicMaterial({
       map: numberTexture,
@@ -498,7 +492,6 @@ export function createSlidePanels({
       contentMaterial,
       blurredContentMesh,
       blurredContentMaterial,
-      bloomMesh,
       outline,
       editTexture,
       presentTexture,
@@ -576,7 +569,6 @@ export function createSlidePanels({
     p.contentMesh.geometry = geometry
     p.blurredContentMesh.geometry = geometry
     p.tintMesh.geometry = geometry
-    updateSlideOuterBloomGeometry(p.bloomMesh, p.entry.w, p.entry.h)
     p.floatingCards?.updateLayoutSizes()
     p.outline.geometry.dispose()
     p.outline.geometry = outlineGeometry
@@ -884,14 +876,12 @@ export function createSlidePanels({
     panels.forEach((p) => {
       p.mesh.visible = true
       p.outline.visible = !isPresent || Boolean(p.entry.style?.panelBorder)
-      p.outline.material.color.set(isPresent ? 0x63efff : 0xff4d00)
+      p.outline.material.color.set(isPresent ? 0xf4efe6 : 0xff4d00)
       p.outline.material.opacity = isPresent ? 0.14 : 0.5
       const hasAlphaBackground = Boolean(p.entry.style?.bgAlphaEnabled)
       p.contentMesh.visible = isPresent
       p.blurredContentMesh.visible = false
       p.tintMesh.visible = isPresent
-      p.bloomMesh.visible = isPresent
-      p.bloomMesh.material.uniforms.uOpacity.value = isPresent ? 1 : 0
       p.material.transparent = !isPresent || hasAlphaBackground
       // Keep panel depth available to the DOF pass so slide text stays in focus.
       p.material.depthWrite = true
@@ -1034,8 +1024,6 @@ export function createSlidePanels({
       p.blurredContentMaterial.opacity = isPresent ? p.fadeOpacity * r * 0.28 : 0
       p.blurredContentMesh.visible = isPresent && r > 0.01 && !isHidden
       p.tintMaterial.opacity = isPresent ? 0.64 * p.fadeOpacity : 0
-      p.bloomMesh.visible = isPresent && !isHidden
-      p.bloomMesh.material.uniforms.uOpacity.value = p.fadeOpacity
       p.numberMaterial.opacity = 0.72 * (isPresent ? p.fadeOpacity : 1) * (1 - r * 0.75)
     }
   }
@@ -1104,8 +1092,6 @@ export function createSlidePanels({
     p.tintMaterial.dispose()
     p.contentMaterial.dispose()
     p.blurredContentMaterial.dispose()
-    p.bloomMesh.geometry.dispose()
-    p.bloomMesh.material.dispose()
     p.outline.material.dispose()
     p.editTexture.dispose()
     p.numberMesh.geometry.dispose()

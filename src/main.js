@@ -1513,7 +1513,6 @@ const presenter = initPresenter({
     slideIdle.active = false
     slideIdle.departureActive = false
     slideIdle.followActive = false
-    camera.up.set(0, 1, 0)
     openingTitle.setVariant('intro')
     introCamera.startOutro()
   },

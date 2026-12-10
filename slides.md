@@ -10,19 +10,19 @@
       layout  : top | center | split | title-only
       padding : compact | normal | spacious
 -->
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Laparoscopic and Hysteroscopic Surgery in Gynecology
 
@@ -37,19 +37,19 @@ Sources: none
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Scope: Two Cavities, Two Routes
 
@@ -61,19 +61,19 @@ Sources: [1: Ch 17]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Indications for Gynecologic Laparoscopy
 
@@ -86,19 +86,19 @@ Sources: [1: Ch 7, 9, 11, 12, 15, 17]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Hysteroscopy: Indications
 
@@ -111,19 +111,19 @@ Sources: [1: Ch 12, 15, 17], [18, 19]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Contraindications, Patient Selection and Conversion
 
@@ -136,19 +136,19 @@ Sources: [1: Ch 17], [7, 10, 11]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Equipment, Energy Sources, and Operating-Room Setup
 
@@ -161,19 +161,19 @@ Sources: [1: Ch 17], [11, 12, 13]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Abdominal Entry, Pneumoperitoneum, and Port Placement
 
@@ -186,19 +186,19 @@ Sources: [1: Ch 17], [11]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Adnexal, Tubal, and Ectopic Procedures
 
@@ -211,19 +211,19 @@ Sources: [1: Ch 5, 7, 11, 14], [2, 3, 6]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Laparoscopic Myomectomy
 
@@ -234,19 +234,19 @@ Sources: [1: Ch 11, 12], [8]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Assessment, Polypectomy, and Myomectomy
 
@@ -259,19 +259,19 @@ Sources: [1: Ch 12], [19, 22]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Choosing the Route for Fibroids
 
@@ -284,19 +284,19 @@ Sources: [1: Ch 12], [8, 22]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Endometriosis
 
@@ -306,19 +306,19 @@ Sources: [1: Ch 11, 12], [14]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Endometrial Ablation
 
@@ -331,19 +331,19 @@ Sources: [1: Ch 4]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Comparative Outcomes: Myomectomy and Hysterectomy
 
@@ -356,19 +356,19 @@ Sources: [1: Ch 17], [8, 9, 15]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Precautions and Preoperative Planning
 
@@ -380,19 +380,19 @@ Sources: [1: Ch 17], [18, 19]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Equipment and Energy Systems
 
@@ -405,19 +405,19 @@ Sources: [1: Ch 12, 17], [19, 20, 21]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Distension Media and Fluid Deficit
 
@@ -430,19 +430,19 @@ Sources: [1: Ch 17], [20, 21]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Office Hysteroscopy
 
@@ -455,19 +455,19 @@ Sources: [19]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Laparoscopic Complications: Prevention and Recognition
 
@@ -480,19 +480,19 @@ Sources: [1: Ch 17], [13, 15, 16, 17]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Hysteroscopic Complications: Recognition and Management
 
@@ -505,19 +505,19 @@ Sources: [1: Ch 17], [19, 20, 21, 22]
 
 ---
 
-title-size: 1.0
+title-size: 1.05
 subtitle-size: 1.0
-body-size: 1.0
+body-size: 0.96
 title-color: #ffffff
 subtitle-color: #ffffff
-body-color: #ffffff
+body-color: #dce9f7
 title-font: sans
 subtitle-font: serif
 body-font: sans
 align: left
 layout: top
 padding: normal
-accent-color: #63efff
+accent-color: #7ae8ff
 
 # Key Takeaways
 

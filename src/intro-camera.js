@@ -8,23 +8,29 @@ const _targetPoint = new THREE.Vector3()
 const _syncPosition = new THREE.Vector3()
 const _syncTarget = new THREE.Vector3()
 
+const _upDefault = new THREE.Vector3(0, 1, 0)
+
 export function createIntroCamera({ camera, controls, terrain, homePosition, homeTarget }) {
   const motion = {
     mode: 'idle',
     elapsed: 0,
     duration: INTRO_SECONDS,
+    swayRampSeconds: 0,
     startPosition: new THREE.Vector3(),
     startTarget: new THREE.Vector3(),
+    startUp: new THREE.Vector3(0, 1, 0),
     controlPosition: new THREE.Vector3(),
     endPosition: new THREE.Vector3(),
   }
 
-  function startIntro() {
+  function startIntro({ rampIn = false } = {}) {
     motion.mode = 'intro'
     motion.elapsed = 0
     motion.duration = INTRO_SECONDS
+    motion.swayRampSeconds = rampIn ? 2.5 : 0
     motion.startPosition.copy(camera.position)
     motion.startTarget.copy(controls.target)
+    motion.startUp.copy(camera.up)
     motion.endPosition.copy(motion.startPosition)
   }
 
@@ -32,8 +38,10 @@ export function createIntroCamera({ camera, controls, terrain, homePosition, hom
     motion.mode = 'outro'
     motion.elapsed = 0
     motion.duration = OUTRO_SECONDS
+    motion.swayRampSeconds = 0
     motion.startPosition.copy(camera.position)
     motion.startTarget.copy(controls.target)
+    motion.startUp.copy(camera.up)
     motion.endPosition.copy(homePosition)
 
     const midX = (motion.startPosition.x + homePosition.x) * 0.5
@@ -63,7 +71,12 @@ export function createIntroCamera({ camera, controls, terrain, homePosition, hom
 
     if (motion.mode === 'intro') {
       motion.elapsed += dt
-      const angle = SIDE_SWAY * Math.sin((motion.elapsed / INTRO_SECONDS) * Math.PI * 2)
+      let swayFade = 1
+      if (motion.swayRampSeconds > 0) {
+        const rt = Math.min(1, motion.elapsed / motion.swayRampSeconds)
+        swayFade = rt * rt * (3 - 2 * rt)
+      }
+      const angle = SIDE_SWAY * swayFade * Math.sin((motion.elapsed / INTRO_SECONDS) * Math.PI * 2)
       const dx = motion.startPosition.x - homeTarget.x
       const dz = motion.startPosition.z - homeTarget.z
       camera.position.set(
@@ -75,6 +88,7 @@ export function createIntroCamera({ camera, controls, terrain, homePosition, hom
       const targetBlend = targetT * targetT * (3 - 2 * targetT)
       _targetPoint.lerpVectors(motion.startTarget, homeTarget, targetBlend)
       controls.target.copy(_targetPoint)
+      camera.up.lerpVectors(motion.startUp, _upDefault, targetBlend).normalize()
       camera.lookAt(controls.target)
       return true
     }
@@ -89,13 +103,15 @@ export function createIntroCamera({ camera, controls, terrain, homePosition, hom
     camera.position.copy(_curvePoint)
     _targetPoint.lerpVectors(motion.startTarget, homeTarget, eased)
     controls.target.copy(_targetPoint)
+    camera.up.lerpVectors(motion.startUp, _upDefault, eased).normalize()
     camera.lookAt(controls.target)
 
     if (t >= 1) {
       camera.position.copy(homePosition)
       controls.target.copy(homeTarget)
+      camera.up.copy(_upDefault)
       camera.lookAt(controls.target)
-      startIntro()
+      startIntro({ rampIn: true })
       return true
     }
     return true

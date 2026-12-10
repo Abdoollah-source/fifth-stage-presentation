@@ -1,4 +1,4 @@
-import { getCachedImage, loadImageAsset } from './asset-store.js'
+import { getCachedImage, getAttachedImagesForSlide, loadImageAsset } from './asset-store.js'
 import cinzelSemiBoldUrl from './fonts/Cinzel-SemiBold.ttf'
 
 let paperTextureTile = null
@@ -364,13 +364,6 @@ function applyBackground(ctx, cw, ch, style, onImageReady, { preserveOpacity = f
   ctx.fillStyle = rayBeam
   ctx.fillRect(0, 0, cw, ch)
 
-  const brCyan = ctx.createRadialGradient(cw * 0.97, ch * 0.97, 0, cw * 0.97, ch * 0.97, Math.max(cw, ch) * 0.36)
-  brCyan.addColorStop(0, 'rgba(78, 240, 255, 0.24)')
-  brCyan.addColorStop(0.48, 'rgba(58, 198, 255, 0.07)')
-  brCyan.addColorStop(1, 'rgba(58, 198, 255, 0)')
-  ctx.fillStyle = brCyan
-  ctx.fillRect(0, 0, cw, ch)
-
   if (style.bgAlphaEnabled && !preserveOpacity) {
     const rad = (style.bgAlphaAngle * Math.PI) / 180
     const cx = cw / 2
@@ -389,17 +382,16 @@ function applyBackground(ctx, cw, ch, style, onImageReady, { preserveOpacity = f
     ctx.restore()
   }
 
-  // Dual-corner edge-lit glass thickness: icy-white top-left, electric-cyan bottom-right
+  // Subtle neutral glass edge thickness: soft white top-left, muted slate bottom-right
   const inset = Math.max(2, Math.round(Math.min(cw, ch) * 0.004))
   const radius = Math.min(cw, ch) * 0.025
   ctx.save()
   ctx.beginPath()
   ctx.roundRect(inset, inset, cw - inset * 2, ch - inset * 2, radius)
   const edgeGrad = ctx.createLinearGradient(0, 0, cw, ch)
-  edgeGrad.addColorStop(0, 'rgba(240, 252, 255, 0.78)')
-  edgeGrad.addColorStop(0.28, 'rgba(220, 242, 255, 0.24)')
-  edgeGrad.addColorStop(0.68, 'rgba(100, 220, 255, 0.16)')
-  edgeGrad.addColorStop(1, 'rgba(84, 240, 255, 0.88)')
+  edgeGrad.addColorStop(0, 'rgba(245, 250, 255, 0.55)')
+  edgeGrad.addColorStop(0.35, 'rgba(230, 240, 250, 0.18)')
+  edgeGrad.addColorStop(1, 'rgba(220, 232, 245, 0.14)')
   ctx.strokeStyle = edgeGrad
   ctx.lineWidth = Math.max(2, Math.round(Math.min(cw, ch) * 0.0035))
   ctx.stroke()
@@ -806,8 +798,9 @@ export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048
   const marginX = cw * pad.x
   const marginY = ch * pad.y
   const availW = cw - marginX * 2
-  const contentBottom = style.bgAlphaEnabled ? ch * Math.max(0.88, style.bgAlphaMidpoint) : ch
-  const availH = Math.max(1, contentBottom - marginY * 2)
+  const hasAttachedVisuals = getAttachedImagesForSlide(entry).length > 0
+  const contentBottom = hasAttachedVisuals ? ch * 0.77 : ch * 0.91
+  const availH = Math.max(1, contentBottom - marginY)
 
   const titleText = entry?.title ? String(entry.title) : ''
   const subtitleText = entry?.subtitle ? String(entry.subtitle) : ''
@@ -846,49 +839,89 @@ export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048
   let titleGap = 0
   let bodyGap = 0
 
-  for (let pass = 0; pass < 7; pass++) {
+  // Step 1: Fit header (title + subtitle) cleanly
+  for (let pass = 0; pass < 4; pass++) {
     const titleFont = buildCanvasFont(titleEl, titleSize, 'bold')
     const subtitleFont = buildCanvasFont(subtitleEl, subtitleSize, '500')
-    const bodyFont = buildCanvasFont(bodyEl, bodySize, '500')
-    const bulletsFont = buildCanvasFont(bulletsEl, bulletsSize, '500')
-
-    titleLineHeight = titleSize * 1.30
-    subtitleLineHeight = subtitleSize * 1.40
-    bodyLineHeight = bodySize * 1.55
-    bulletsLineHeight = bulletsSize * 1.55
-    bulletGap = bulletsSize * 0.75
-    titleGap = titleSize * 0.85
-    bodyGap = bodySize * 0.85
-    const bulletIndent = bulletsEl.align === 'left' ? bulletsSize * 1.5 : 0
-
+    titleLineHeight = titleSize * 1.22
+    subtitleLineHeight = subtitleSize * 1.38
+    titleGap = titleSize * 0.78
     titleLines = titleText ? wrapText(ctx, titleText, leftW, titleFont) : []
     subtitleLines = subtitleText ? wrapText(ctx, subtitleText, leftW, subtitleFont) : []
-    bodyLines = !isTitleOnly && bodyText ? wrapText(ctx, bodyText, rightW, bodyFont) : []
-    bulletLineSets = !isTitleOnly ? bullets.map((b) => wrapText(ctx, b, rightW - bulletIndent, bulletsFont)) : []
-
-    const headerH =
+    const hH =
       titleLines.length * titleLineHeight +
       (titleLines.length > 0 && subtitleLines.length > 0 ? titleSize * 0.25 : 0) +
       subtitleLines.length * subtitleLineHeight +
       (titleLines.length > 0 || subtitleLines.length > 0 ? titleGap : 0)
+    const maxHeaderH = isSplit || isTitleOnly ? availH : availH * 0.44
+    if (hH <= maxHeaderH || pass === 3) break
+    const scale = Math.min(0.92, (maxHeaderH / Math.max(1, hH)) * 0.96)
+    titleSize = Math.max(20, Math.round(titleSize * scale))
+    subtitleSize = Math.max(16, Math.round(subtitleSize * scale))
+  }
 
-    const totalBulletLines = bulletLineSets.reduce((sum, lines) => sum + lines.length, 0)
-    const contentH =
-      bodyLines.length * bodyLineHeight +
-      (bodyLines.length > 0 && bulletLineSets.length > 0 ? bodyGap : 0) +
-      totalBulletLines * bulletsLineHeight +
-      Math.max(0, bulletLineSets.length - 1) * bulletGap
+  const fixedHeaderH =
+    titleLines.length * titleLineHeight +
+    (titleLines.length > 0 && subtitleLines.length > 0 ? titleSize * 0.25 : 0) +
+    subtitleLines.length * subtitleLineHeight +
+    (titleLines.length > 0 || subtitleLines.length > 0 ? titleGap : 0)
 
-    const totalH = isSplit ? Math.max(headerH, contentH) : headerH + contentH
+  // Step 2: Automatically grow or shrink body/bullets to fill available free space
+  const measureBodyAt = (bSize, bulSize) => {
+    const bodyFont = buildCanvasFont(bodyEl, bSize, '500')
+    const bulletsFont = buildCanvasFont(bulletsEl, bulSize, '500')
+    const bLH = bSize * 1.44
+    const bulLH = bulSize * 1.44
+    const bulGap = bulSize * 0.65
+    const bGap = bSize * 0.75
+    const bIndent = bulletsEl.align === 'left' ? bulSize * 1.5 : 0
+    const bLines = !isTitleOnly && bodyText ? wrapText(ctx, bodyText, rightW, bodyFont) : []
+    const bulSets = !isTitleOnly ? bullets.map((b) => wrapText(ctx, b, rightW - bIndent, bulletsFont)) : []
+    const totalBulLines = bulSets.reduce((sum, lines) => sum + lines.length, 0)
+    const hasHeader = titleLines.length > 0 || subtitleLines.length > 0
+    const cH =
+      (hasHeader ? bSize * 0.65 : 0) +
+      bLines.length * bLH +
+      (bLines.length > 0 && bulSets.length > 0 ? bGap : 0) +
+      totalBulLines * bulLH +
+      Math.max(0, bulSets.length - 1) * bulGap
+    const total = isSplit ? Math.max(fixedHeaderH, cH) : fixedHeaderH + cH
+    return { bLH, bulLH, bulGap, bGap, bLines, bulSets, total }
+  }
 
-    if (totalH <= availH || pass === 6) {
-      break
+  if (!isTitleOnly && (bodyText || bullets.length > 0)) {
+    const ratio = bodyEl.sizeScale > 0 ? bulletsEl.sizeScale / bodyEl.sizeScale : 1
+    let lo = 14
+    let hi = Math.max(24, Math.round(ch * 0.078 * bodyEl.sizeScale))
+    let best = measureBodyAt(lo, Math.max(14, Math.round(lo * ratio)))
+    let bestSize = lo
+    for (let iter = 0; iter < 10; iter++) {
+      const mid = Math.round((lo + hi) / 2)
+      const midBul = Math.max(14, Math.round(mid * ratio))
+      const res = measureBodyAt(mid, midBul)
+      if (res.total <= availH) {
+        best = res
+        bestSize = mid
+        lo = mid + 1
+      } else {
+        hi = mid - 1
+      }
     }
-    const scale = Math.min(0.92, (availH / Math.max(1, totalH)) * 0.95)
-    titleSize = Math.max(18, Math.round(titleSize * scale))
-    subtitleSize = Math.max(14, Math.round(subtitleSize * scale))
-    bodySize = Math.max(13, Math.round(bodySize * scale))
-    bulletsSize = Math.max(13, Math.round(bulletsSize * scale))
+    bodySize = bestSize
+    bulletsSize = Math.max(14, Math.round(bestSize * ratio))
+    bodyLineHeight = best.bLH
+    bulletsLineHeight = best.bulLH
+    bulletGap = best.bulGap
+    bodyGap = best.bGap
+    bodyLines = best.bLines
+    bulletLineSets = best.bulSets
+  } else {
+    bodyLineHeight = bodySize * 1.44
+    bulletsLineHeight = bulletsSize * 1.44
+    bulletGap = bulletsSize * 0.65
+    bodyGap = bodySize * 0.75
+    bodyLines = []
+    bulletLineSets = []
   }
 
   const totalBulletLines = bulletLineSets.reduce((sum, lines) => sum + lines.length, 0)
@@ -955,28 +988,44 @@ export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048
 
   // Accent divider
   if (titleLines.length > 0 || subtitleLines.length > 0) {
-    curY += titleGap * 0.35
+    curY -= titleLineHeight * 0.35
     if (style.showDivider) {
-      const lineW = Math.min(leftW * 0.35, 320)
+      const lineW = Math.min(leftW * 0.38, 360)
       let lineStartX = marginX
       if (titleEl.align === 'center') lineStartX = marginX + (leftW - lineW) / 2
       else if (titleEl.align === 'right') lineStartX = marginX + leftW - lineW
 
-      ctx.strokeStyle = style.accentColor
-      ctx.lineWidth = Math.max(2, Math.round(ch * 0.0035))
+      ctx.save()
+      const divGrad = ctx.createLinearGradient(lineStartX, curY, lineStartX + lineW, curY)
+      if (titleEl.align === 'center') {
+        divGrad.addColorStop(0, 'rgba(122, 232, 255, 0)')
+        divGrad.addColorStop(0.5, style.accentColor || '#7ae8ff')
+        divGrad.addColorStop(1, 'rgba(122, 232, 255, 0)')
+      } else if (titleEl.align === 'right') {
+        divGrad.addColorStop(0, 'rgba(122, 232, 255, 0)')
+        divGrad.addColorStop(1, style.accentColor || '#7ae8ff')
+      } else {
+        divGrad.addColorStop(0, style.accentColor || '#7ae8ff')
+        divGrad.addColorStop(0.65, 'rgba(210, 240, 255, 0.45)')
+        divGrad.addColorStop(1, 'rgba(210, 240, 255, 0)')
+      }
+      ctx.strokeStyle = divGrad
+      ctx.lineWidth = Math.max(2, Math.round(ch * 0.0038))
+      ctx.lineCap = 'round'
       ctx.beginPath()
       ctx.moveTo(lineStartX, curY)
       ctx.lineTo(lineStartX + lineW, curY)
       ctx.stroke()
+      ctx.restore()
     }
-    curY += titleGap * 0.65
+    curY += titleGap * 0.55
   }
 
   // Draw Body & Bullets
   if (!isTitleOnly) {
     let bodyY = isSplit
       ? marginY + (shouldCenterVertically ? startYOffset : 0) + bodySize
-      : (titleLines.length > 0 || subtitleLines.length > 0 ? curY : marginY + startYOffset + bodySize)
+      : (titleLines.length > 0 || subtitleLines.length > 0 ? curY + bodySize * 0.95 : marginY + startYOffset + bodySize)
 
     if (bodyLines.length > 0) {
       const bodyTop = bodyY - bodySize
