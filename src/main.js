@@ -1484,6 +1484,31 @@ fLight.close()
 fSlides.close()
 
 let gpuStartupNotice = null
+const resourceQr = document.getElementById('resource-qr')
+let resourceQrState = 'hidden'
+function syncResourceQr() {
+  const state = presenter.getMode() !== 'present'
+    ? 'hidden'
+    : presenter.isOutro()
+      ? 'outro'
+      : presenter.getCurrentIndex() === panels.count - 1
+        ? 'slide'
+        : 'hidden'
+  if (state !== resourceQrState) {
+    resourceQrState = state
+    resourceQr?.classList.toggle('is-visible', state !== 'hidden')
+    resourceQr?.classList.toggle('is-outro', state === 'outro')
+    resourceQr?.setAttribute('aria-hidden', state === 'hidden' ? 'true' : 'false')
+  }
+  const qrPanel = panels.getPanels()[panels.count - 1]
+  const showQrPanel = state === 'hidden'
+  if (qrPanel?.mesh && qrPanel.mesh.visible !== showQrPanel) {
+    qrPanel.mesh.visible = showQrPanel
+  }
+  if (qrPanel?.shadow && qrPanel.shadow.visible !== showQrPanel) {
+    qrPanel.shadow.visible = showQrPanel
+  }
+}
 const presenter = initPresenter({
   panels,
   flyTo,
@@ -1497,6 +1522,7 @@ const presenter = initPresenter({
   onStartIntro: () => {
     openingTitle.setVariant('intro')
     introCamera.startIntro()
+    syncResourceQr()
   },
   onStartOutro: () => {
     tween.active = false
@@ -1506,6 +1532,7 @@ const presenter = initPresenter({
     slideIdle.followActive = false
     openingTitle.setVariant('outro')
     introCamera.startOutro()
+    syncResourceQr()
   },
   onReturnToIntro: () => {
     tween.active = false
@@ -1515,10 +1542,12 @@ const presenter = initPresenter({
     slideIdle.followActive = false
     openingTitle.setVariant('intro')
     introCamera.startOutro()
+    syncResourceQr()
   },
   onModeSwitch: () => {
     recordPerfEvent(7)
     resetPerformanceBreakdown()
+    syncResourceQr()
     if (gpuStartupNotice) {
       gpuStartupNotice.remove()
       gpuStartupNotice = null
@@ -1750,6 +1779,7 @@ function tick(timestamp) {
   if (!frameStepFailed[0]) try {
     presenting = panels.getMode() === 'present'
     staticShadowPresentation = presenter.getMode() === 'present'
+    syncResourceQr()
   } catch (error) {
     reportFrameStepError(0, error)
   }

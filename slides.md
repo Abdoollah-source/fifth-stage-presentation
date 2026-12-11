@@ -54,7 +54,7 @@ accent-color: #63efff
 # Scope: Two Cavities, Two Routes
 
 Laparoscopy accesses the peritoneal cavity through abdominal ports of 1 cm or less; hysteroscopy enters the uterine cavity transcervically with no skin incision.
-Compared with laparotomy, laparoscopy causes less postoperative pain, allows faster mobilization and discharge (often within 24 hours), and carries a lower risk of incisional hernia.
+Compared with laparotomy, laparoscopy causes less postoperative pain, allows faster mobilization, and carries a lower risk of incisional hernia; the chapter reports discharge within 2 hours for most laparoscopic procedures.
 Laparoscopy also produces fewer de novo anterior abdominal wall adhesions than laparotomy, though intra-abdominal adhesion risk still depends on gentle tissue handling and hemostasis.
 Sources: [1: Ch 17], [22]
 
@@ -77,10 +77,10 @@ accent-color: #63efff
 # Laparoscopy: Diagnostic Indications
 
 - Undiagnosed chronic or acute pelvic pain (note: ~40% of diagnostic laparoscopies for chronic pelvic pain find no cause).
-- Suspected endometriosis: visual diagnosis at laparoscopy remains the gold standard, though empirical medical therapy may precede surgery when exam and ultrasound are normal.
-- Tubal patency testing (chromopertubation) when subfertility is symptomatic or concurrent surgical treatment is planned.
-- Severe pelvic inflammatory disease (PID) failing to respond to antibiotics after 24–48 hours.
-Sources: [1: Ch 7, 9, 11, 17], [16]
+- Suspected endometriosis: ESHRE 2022 recommends imaging in the diagnostic work-up and considering laparoscopy when imaging is negative or empirical treatment has failed or is inappropriate; Ten Teachers still describes visual laparoscopy as the gold standard.
+- Fertility work-up: use hysterosalpingography (HSG), or HyCoSy where available, to screen for tubal occlusion when pelvic comorbidity is not suspected; offer laparoscopy and dye when risks such as PID, previous ectopic pregnancy, or endometriosis warrant assessment of other pelvic pathology at the same time (NICE NG257).
+- Severe pelvic inflammatory disease (PID) with ongoing illness despite treatment: consider laparoscopy when conservative management fails after 24–48 hours (for example, suspected tubo-ovarian abscess).
+Sources: [1: Ch 7, 9, 11, 17], [16], [28]
 
 ---
 
@@ -149,9 +149,9 @@ accent-color: #63efff
 
 - Endometrial polypectomy and resection of submucosal fibroids.
 - Hysteroscopic adhesiolysis for Asherman syndrome and division of uterine septa.
-- Targeted removal of chronic retained products of conception (minimizing blind curettage trauma).
-- Retrieval of a lost or embedded intrauterine device (IUD).
-Sources: [1: Ch 7, 12, 17], [3], [4]
+- In selected cases, retained products of conception may be removed hysteroscopically under direct visualization; a randomized trial after incomplete miscarriage found no higher subsequent pregnancy rate than with vacuum aspiration, so fertility superiority is not established.
+- Hysteroscopic retrieval may be needed when an intrauterine IUD cannot be removed easily by simpler methods; confirm its location first.
+Sources: [1: Ch 7, 12, 17], [3], [4], [29], [30]
 
 ---
 
@@ -171,10 +171,10 @@ accent-color: #63efff
 
 # Laparoscopy: Contraindications and Cautions
 
-Ten Teachers notes that specific contraindications exist without listing them; it cautions against laparoscopy in frail patients unable to tolerate steep Trendelenburg, extensive adhesions, large fibroids (>10 cm), or stage IB cervical cancer.
-Absolute or strong contraindications to pneumoperitoneum and laparoscopy include generalized peritonitis, severe bowel obstruction or ileus, uncorrected coagulopathy, and severe uncompensated cardiopulmonary disease.
-Raised intracranial pressure, acute narrow-angle glaucoma, retinal detachment, and ventriculoperitoneal shunts require anesthetic and specialist risk assessment because CO₂ insufflation and head-down tilt elevate intracranial and intraocular pressure.
-Sources: [1: Ch 4, 17], [23]
+Laparoscopy often requires general anaesthesia and steep Trendelenburg. Frailty and comorbidities need individualized assessment; extensive adhesions may make an abdominal approach difficult. Large or multiple fibroids can favor open surgery, but there is no absolute size cutoff. Open surgery may offer better oncologic outcomes for stage IB cervical cancer.
+Important contraindications or cautions include acute peritonitis, ileus or intestinal obstruction, extensive adhesions that prevent safe access or pneumoperitoneum, and extensive hernias. Medical conditions that make pneumoperitoneum or Trendelenburg unsafe may require another approach. Uncorrected coagulopathy or severe uncompensated cardiopulmonary disease may preclude surgery by any route.
+Pneumoperitoneum and steep Trendelenburg can raise intraocular pressure and may increase intracranial pressure; the latter is suggested by optic-nerve-sheath measurements, a surrogate marker. Raised intracranial pressure, significant eye disease, or a ventriculoperitoneal shunt calls for individualized anaesthetic and specialist planning; these are not automatically contraindications.
+Sources: [1: Ch 4, 17], [23], [31], [32]
 
 ---
 
@@ -194,9 +194,9 @@ accent-color: #63efff
 
 # Laparoscopy: Patient Selection and Conversion
 
-Empty the bladder before starting to prevent bladder injury during entry and dissection.
-Previous abdominal surgery, cesarean scars, PID, endometriosis, obesity, and abdominal wall hernias or mesh do not forbid laparoscopy, but they dictate the primary entry site and technique.
-Consent every patient for laparotomy: convert to open surgery if safe peritoneal access fails, a major vessel or viscus is injured, or dense adhesions prevent safe dissection.
+For pelvic laparoscopy, ensure the bladder is empty before entry or dissection—by voiding or catheterization as appropriate—to reduce bladder-injury risk.
+Previous abdominal or pelvic surgery, cesarean scars, PID, endometriosis, obesity, or abdominal-wall hernia/mesh do not automatically rule out laparoscopy. They may change anatomy or increase access and adhesion risks, so choose the entry site and technique based on clinical history and examination.
+Discuss possible conversion to laparotomy during consent. Conversion may be the safest choice if access or dissection cannot proceed safely, or if an injury requires open repair.
 Sources: [1: Ch 17], [9]
 
 ---
@@ -217,9 +217,9 @@ accent-color: #63efff
 
 # Equipment and Operating-Room Setup
 
-Imaging chain: 5 mm or 10 mm laparoscope (2 mm micro-laparoscopes exist for diagnostics), camera head, light source, and monitor providing a two-dimensional view.
-Insufflation and access: CO₂ insufflator with flow and pressure gauges, Veress needle, primary and secondary trocars, atraumatic graspers, uterine manipulator, and suction-irrigation.
-Perform under general anesthesia in low lithotomy with pressure-point padding and thromboprophylaxis after the WHO Safe Surgery Checklist and equipment check.
+The standard imaging chain includes a 5-mm or 10-mm laparoscope, camera head, light source, and monitor; the display may be 2D or 3D depending on the system.
+Access and operating instruments include a CO₂ insufflator with flow and pressure monitoring, a Veress needle or alternative entry device, trocars, atraumatic graspers, suction-irrigation, and a uterine manipulator when indicated.
+Gynecologic laparoscopy is typically performed under general anaesthesia with the patient in lithotomy, positioned and padded safely for the planned procedure. Complete the WHO Surgical Safety Checklist and equipment checks before starting; use thromboprophylaxis according to individual VTE risk and local guidance.
 Sources: [1: Ch 17]
 
 ---
@@ -240,10 +240,10 @@ accent-color: #63efff
 
 # Energy Sources: How Injuries Happen and How to Prevent Them
 
-Monopolar and bipolar electrosurgery cause thermal injury via lateral thermal spread, residual blade heat, insulation failure, direct coupling, and capacitive coupling.
-Use the lowest effective power setting with brief activations; keep the entire active tip in view and clear of the metal trocar before stepping on the pedal.
-Near bowel, ureters, or major vessels, prefer mechanical hemostasis (clips or sutures) over thermal energy.
-Safe electrosurgery requires checking insulation integrity preoperatively and understanding each generator's return pathway.
+Direct thermal injury can follow contact with non-target tissue, residual tip heat, or lateral thermal spread with monopolar or bipolar devices. Stray-current risks from insulation failure, direct coupling, and capacitive coupling are chiefly associated with monopolar laparoscopy; bipolar devices still carry thermal and insulation risks.
+Use the lowest effective setting and short activations. Activate only when the active tip is visible and beyond the metal trocar; keep it away from adjacent instruments and vital structures.
+Near bowel, ureters, or major vessels, maintain a safety margin. When feasible, use clips, sutures, or staples rather than energy for haemostasis.
+Inspect instruments before use and test insulation integrity when suitable equipment is available; visual inspection alone may miss defects. Know the circuit: monopolar current returns through a patient dispersive electrode, while bipolar current flows between the instrument jaws.
 Sources: [18]
 
 ---
@@ -264,9 +264,9 @@ accent-color: #63efff
 
 # Abdominal Entry, Pneumoperitoneum, and Port Placement
 
-Ten Teachers describes closed umbilical Veress entry followed by CO₂ insufflation; SOGC recognizes closed Veress, open Hasson, and direct trocar entry with no single superior method (II-2C).
-After three failed umbilical Veress attempts or with periumbilical adhesions, switch to an alternative site such as Palmer's point in the left upper quadrant (I-A), provided splenomegaly, portal hypertension, and prior gastric/splenic surgery are excluded.
-An initial Veress intraperitoneal pressure <10 mmHg confirms correct placement (I-A); a transient 20–30 mmHg pressure safely splints the abdominal wall during primary trocar insertion in healthy patients (II-1A).
+Ten Teachers describes closed umbilical Veress entry followed by CO₂ insufflation. SOGC Guideline 412 (2021) also discusses open Hasson and direct trocar entry; it found no method proven superior and recommended using the technique with which the surgeon is most experienced (II-2C).
+If umbilical entry is complicated by patient history or characteristics (such as periumbilical adhesions, hernia, or BMI extremes), or after three failed Veress attempts, consider an alternative site. Palmer point is one option; avoid it with significant hepatosplenomegaly, portal hypertension, a gastro-pancreatic mass, or prior gastric or splenic surgery (I-A).
+An initial Veress intraperitoneal pressure <10 mmHg is the most reliable indicator of correct placement (I-A). SOGC recommends transient pressure of 20–30 mmHg immediately before primary trocar insertion; it reports no adverse cardiopulmonary effect in healthy patients (II-1A).
 Insert all secondary ports under direct laparoscopic visualization.
 Sources: [1: Ch 17], [9]
 
@@ -288,9 +288,8 @@ accent-color: #63efff
 
 # Adnexal Masses
 
-The primary goal of assessment is to exclude malignancy. Ten Teachers uses the Risk of Malignancy Index (menopausal status, ultrasound features, CA125) to triage masses and refers high-risk cases to a gynecological oncologist at a cancer center.
-ACOG similarly advises gynecologic oncology consultation or referral when malignancy is suspected.
-Symptomatic benign cysts (e.g., functional or dermoid cysts >5 cm) are managed by laparoscopic cystectomy; in premenopausal women, counsel preoperatively about the small risk of oophorectomy (RCOG).
+Assess each adnexal mass for malignancy risk before choosing management. Ten Teachers describes the Risk of Malignancy Index (RMI), which combines menopausal status, ultrasound features and CA125 to help stratify risk; suspicious or high-risk masses need gynecologic-oncology assessment.
+Management depends on cyst type, size and symptoms. Some functional cysts can be observed with repeat ultrasound; if surgery is needed, a laparoscopic cystectomy is often used, although oophorectomy may be necessary. Discuss this possibility before surgery.
 Sources: [1: Ch 11, 14], [12], [20]
 
 ---
@@ -313,7 +312,7 @@ accent-color: #63efff
 
 Choosing between reconstructive tubal surgery and IVF depends on age, ovarian reserve, site and severity of tubal disease, coexisting fertility factors, surgical expertise, and patient preference (ASRM).
 Mild distal disease with healthy mucosa may suit laparoscopic fimbrioplasty or neosalpingostomy.
-For poor-prognosis hydrosalpinx, both Ten Teachers and ASRM advise laparoscopic salpingectomy or proximal tubal occlusion before IVF, as hydrosalpinx fluid impairs implantation.
+For poor-prognosis hydrosalpinx, Ten Teachers and ASRM describe laparoscopic salpingectomy or proximal tubal occlusion before IVF to improve IVF outcomes.
 Sources: [1: Ch 7], [15]
 
 ---
@@ -334,9 +333,9 @@ accent-color: #63efff
 
 # Ectopic Pregnancy
 
-Laparoscopy is the standard surgical route when the patient is stable; salpingectomy is the operation of choice when the contralateral tube is healthy (Ten Teachers, NICE).
-Reserve salpingotomy for women with a damaged or absent contralateral tube or other infertility risk factors; counsel that up to 1 in 5 need further treatment, and check serum hCG at day 7 then weekly until negative (NICE).
-Expectant management is offered only to stable, pain-free women with an unruptured tubal mass <35 mm, no visible heartbeat, and hCG ≤1,000 IU/L (or considered up to 1,500 IU/L with senior review) who can attend follow-up.
+When surgery is indicated, NICE recommends laparoscopy whenever possible, considering the patient’s condition and procedural complexity. Offer salpingectomy unless other infertility risk factors are present; consider salpingotomy, for example, when the contralateral tube is damaged.
+After salpingotomy, counsel that up to 1 in 5 women need further treatment; measure serum hCG at day 7 and weekly until negative (NICE).
+Offer expectant management to clinically stable, pain-free women with an unruptured tubal mass <35 mm, no visible heartbeat, hCG ≤1,000 IU/L, and reliable follow-up. Consider it when hCG is >1,000 and <1,500 IU/L with the same criteria and senior review.
 Sources: [1: Ch 5], [13], [14]
 
 ---
@@ -357,10 +356,9 @@ accent-color: #63efff
 
 # Laparoscopic Myomectomy: Selection and Consent
 
-Myomectomy is preferred when fertility preservation is desired, and laparoscopy is increasingly used in selected patients.
-Preoperative ultrasound or MRI must map fibroid number, size, FIGO type, depth, and proximity to the uterine vessels and tubal ostia (ESGE).
-Counsel on an ~1% risk of unplanned hysterectomy from life-threatening intraoperative bleeding, and on power morcellation spreading an occult uterine sarcoma.
-Power morcellation is avoided in postmenopausal women or those >50 years; RCOG (2024) notes containment bags remain unproven to prevent sarcoma spread, though ESGE advises considering them.
+Myomectomy may be chosen when uterine or fertility preservation is a goal; the approach depends on patient goals, fibroid features, and surgical expertise.
+Preoperative ultrasound or MRI should map fibroid number, size, location, relation to the uterine cavity and adjacent structures, and vascularity (ESGE).
+Counsel about blood loss and the possibility of hysterectomy; risk varies with fibroid burden and prior surgery. Discuss occult sarcoma dissemination with power morcellation. Avoid it in patients over 50 or postmenopausal; if used in an appropriate patient, FDA recommends a compatible containment system, while RCOG notes evidence that bags prevent sarcoma upstaging remains lacking.
 Sources: [1: Ch 12], [7], [24]
 
 ---
@@ -381,9 +379,9 @@ accent-color: #63efff
 
 # Laparoscopic Myomectomy: Technique
 
-Plan the uterine incision to avoid the fallopian tubes, ovarian ligaments, and main uterine vessels.
-Enucleate the fibroid cleanly along its vascular pseudocapsule using traction and countertraction.
-Close the myometrial defect in layers to achieve hemostasis and wall integrity, avoiding excessive diathermy and sutures entering the endometrial cavity.
+Choose uterine incisions based on fibroid location, aiming to avoid the fallopian tubes, ovarian ligaments, and main uterine vessels.
+Identify the pseudocapsule, then enucleate with traction and countertraction; staying within this plane helps limit bleeding.
+Close the myometrial defect in as many layers as needed to eliminate dead space and achieve hemostasis. Avoid excessive diathermy and sutures through the endometrial cavity.
 Sources: [7]
 
 ---
@@ -451,11 +449,11 @@ accent-color: #63efff
 
 # FIGO Classification of Fibroids
 
-The FIGO PALM-COEIN subclassification (Munro et al.) grades leiomyomas 0–8 by relationship to the endometrium and serosa.
+The FIGO leiomyoma subclassification assigns types 0–8 by each fibroid’s relationship to the endometrium and uterine serosa; it is used within the “L” category of PALM-COEIN.
 Submucosal (types 0–2): type 0 is pedunculated intracavitary; type 1 is <50% intramural; type 2 is ≥50% intramural.
 Intramural (types 3–4): type 3 contacts the endometrium but is 100% intramural; type 4 is wholly intramural without contacting either surface.
 Subserosal and other (types 5–8): type 5 is ≥50% intramural; type 6 is <50% intramural; type 7 is pedunculated subserosal; type 8 is non-myometrial (e.g., cervical, broad ligament, parasitic). Hybrid lesions use two numbers (e.g., 2–5).
-Sources: [7], [8], [25]
+Sources: [1: Ch 12], [7], [8], [25]
 
 ---
 
@@ -475,9 +473,9 @@ accent-color: #63efff
 
 # Choosing the Route for Fibroids
 
-Hysteroscopic route: FIGO types 0–2 (and selected type 3 fibroids in experienced hands).
-Abdominal route (laparoscopic or open): FIGO types 4–7 and large type 2–3 fibroids (>3–5 cm) or multiple fibroids.
-Compared with open myomectomy, laparoscopic myomectomy reduces early postoperative pain (at 6 and 48 hours), while differences in intraoperative blood loss remain inconclusive (Cochrane / ESGE).
+Hysteroscopic myomectomy is generally used for submucosal fibroids; selected type 3 lesions may be considered after case-specific imaging and assessment by an experienced surgeon.
+For other symptomatic fibroids, laparoscopic or open myomectomy is selected according to size, number, location, uterine anatomy, fertility goals, and surgical expertise; no single size cutoff determines the route.
+Compared with open myomectomy, laparoscopic myomectomy may reduce early postoperative pain; evidence on intraoperative blood loss is inconclusive.
 Sources: [1: Ch 12], [7], [8], [26]
 
 ---
@@ -498,10 +496,10 @@ accent-color: #63efff
 
 # Endometriosis: Laparoscopic Management
 
-For symptomatic endometriomas, Ten Teachers advises excising or ablating the cyst lining rather than simple drainage; however, before IVF, consensus is to leave asymptomatic endometriomas alone or drain only if needed to access follicles.
-ESHRE (2022) recommends cystectomy over drainage and coagulation (strong) and suggests excision over ablation for pain (weak), while protecting ovarian reserve.
-Pain recurs in up to 30% after conservative surgery, so postoperative medical suppression is often needed; hormonal therapy does not improve fertility.
-Sources: [1: Ch 11, 17], [16]
+Decide whether to operate on an ovarian endometrioma based on symptoms, fertility plans, prior surgery, ovarian reserve, and patient preferences.
+ESHRE does not recommend routine surgery before assisted reproduction to improve live birth; consider it for pain or follicle access, because surgery may reduce ovarian reserve.
+When surgery is indicated, cystectomy rather than drainage and coagulation reduces endometrioma recurrence and pain; discuss ovarian-reserve risk. For those not seeking pregnancy immediately, postoperative hormonal suppression can reduce recurrence; hormones do not improve spontaneous pregnancy rates.
+Sources: [1: Ch 11], [16]
 
 ---
 
@@ -521,11 +519,10 @@ accent-color: #63efff
 
 # Endometrial Ablation
 
-Indicated for heavy menstrual bleeding refractory to medical therapy when the uterus is ≤10 weeks' size and any fibroids are <3 cm.
-Restrict to women who have completed their family: pregnancy after ablation carries high risks of prematurity and placenta accreta spectrum disorder.
-Always obtain an endometrial biopsy first to confirm normal histology.
-First-generation techniques (loop resection, rollerball) have been replaced by second-generation devices (radiofrequency, hydrothermal, cryoablation, microwave), with ~80% success.
-Sources: [1: Ch 4, 17]
+Consider endometrial ablation for heavy menstrual bleeding in selected patients after appropriate evaluation; fibroid size, cavity anatomy, and device-specific criteria guide suitability.
+Do not offer ablation to someone who desires future pregnancy. Pregnancy can still occur afterward and may have serious complications, so discuss effective contraception.
+Complete preoperative abnormal-bleeding assessment, including endometrial sampling and uterine-cavity assessment, before treatment.
+Sources: [1: Ch 4, 17], [27]
 
 ---
 
@@ -545,9 +542,10 @@ accent-color: #63efff
 
 # Hysterectomy: Choosing the Route
 
-Ten Teachers describes laparoscopy as the default route for benign hysterectomy, with vaginal hysterectomy preferred for uterine prolapse (while noting vaginal surgery is a suitable alternative with similar recovery benefits).
-By contrast, Cochrane (2023) and ACOG advise the vaginal route first whenever technically feasible, preferring laparoscopic over abdominal hysterectomy when vaginal access is not feasible.
-Open abdominal hysterectomy remains necessary for very large fibroids, dense adhesions, ovarian cancer debulking, and stage IB cervical cancer.
+Choose the route with the patient according to indication, uterine size and mobility, anatomy, extrauterine disease, concurrent procedures, surgeon expertise, available resources, and patient preference.
+For benign disease, ACOG favors minimally invasive hysterectomy when feasible; vaginal hysterectomy is preferred among minimally invasive routes, with laparoscopy a preferable alternative to open abdominal surgery when the vaginal route is unsuitable.
+In a Ten Teachers case example, laparoscopy is described as the usual default for benign hysterectomy; significant prolapse or planned pelvic-floor repair may favor the vaginal route, while large or multiple fibroids may favor open surgery. It gives no absolute size cutoff.
+Abdominal hysterectomy remains an important option when the clinical situation makes minimally invasive routes unsuitable; route selection is individualized.
 Sources: [1: Ch 17], [10], [11]
 
 ---
@@ -570,7 +568,7 @@ accent-color: #63efff
 
 Vaginal versus abdominal: return to normal activities is probably faster after vaginal hysterectomy by about 11 days (moderate certainty).
 Laparoscopic versus abdominal: recovery may be faster (low certainty), but urinary tract injury is roughly twice as likely (OR 2.16; 95% CI 1.19–3.93; moderate certainty).
-Vaginal versus laparoscopic: similar time to normal activity, with shorter operating time and hospital stay for the vaginal route.
+Vaginal versus laparoscopic: no clear difference in time to normal activities; vaginal hysterectomy has shorter operating time and hospital stay in the Cochrane review.
 Sources: [10]
 
 ---
@@ -615,7 +613,7 @@ accent-color: #63efff
 
 # Hysteroscopes and Instruments
 
-Ten Teachers notes flexible scopes suit outpatient diagnosis while rigid scopes use circulating fluid; RCOG leaves rigid versus flexible choice to the operator.
+Ten Teachers describes flexible scopes for outpatient use and rigid fluid-flow instruments for operating, including when bleeding is present. RCOG leaves the choice to the clinician: flexible scopes may be less painful, while rigid scopes may provide better images, quicker examinations, and fewer failed procedures.
 For diagnostic outpatient hysteroscopy, RCOG recommends miniature scopes ≤3.5 mm (Grade A), and expandable working channels for operative procedures to reduce pain (Grade B).
 Polyps can be removed with scissors, bipolar electrodes, or mechanical tissue-removal systems (preferred by RCOG over miniature bipolar electrodes).
 Resectoscopes use dual inflow/outflow sheaths with loop electrodes and either monopolar or bipolar energy.
@@ -642,7 +640,7 @@ accent-color: #63efff
 Carbon dioxide is restricted to diagnostic hysteroscopy; operative hysteroscopy requires liquid media.
 Use isotonic saline with mechanical morcellators or bipolar energy; use electrolyte-free hypotonic media (glycine 1.5%, sorbitol, or mannitol) only with monopolar energy.
 Maintain the lowest intrauterine pressure needed for visualization—kept below mean arterial pressure (MAP) to limit intravasation.
-Use automated fluid-management pumps for fibroid resection; gravity or pressure-cuff bags suit only brief, simple procedures.
+Gravity, pressure bags, or automated systems can deliver fluid; automated pressure control and deficit monitoring are advantageous for prolonged or complex procedures such as hysteroscopic myomectomy.
 Sources: [1: Ch 17], [5], [6], [8]
 
 ---
@@ -663,7 +661,7 @@ accent-color: #63efff
 
 # Fluid Deficit Limits
 
-Calculate running fluid deficit (inflow minus outflow) at least every 10 minutes.
+Measure the running fluid deficit (inflow minus outflow) at least every 10 minutes; monitor it throughout the procedure.
 BSGE/ESGE: stop at 1,000 mL for hypotonic fluid or 2,500 mL for isotonic fluid in healthy patients (750 mL and 1,500 mL in elderly or comorbid patients).
 AAGL (2013): 1,000 mL maximum for hypotonic fluid in healthy patients, 750 mL in elderly/comorbid patients, and notes the safe isotonic limit remains unclear.
 Vilos et al. (2025) recommend keeping intravasation below 1,000 mL for non-ionic and 1,500 mL for ionic fluids.
@@ -687,8 +685,8 @@ accent-color: #63efff
 
 # Office Hysteroscopy
 
-Perform in a dedicated, private outpatient treatment room with full resuscitation and nursing support (RCOG).
-Vaginoscopy ("no-touch" entry without a speculum or tenaculum) is the standard approach: it reduces pain, procedure time, and vasovagal episodes (Grade A), though a speculum is still needed for cervical dilatation or blind biopsy.
+Use an appropriately equipped and staffed outpatient treatment room with privacy, resuscitation facilities, and recovery support (RCOG).
+Vaginoscopy (“no-touch” entry without a speculum or tenaculum) is the standard approach unless a speculum is needed, for example, for cervical anesthesia or dilatation (RCOG Grade A).
 Analgesia: standard-dose oral NSAID 1 hour before; offer TENS if NSAIDs are contraindicated or declined, or inhaled nitrous oxide as an alternative.
 Sources: [3]
 
@@ -710,10 +708,10 @@ accent-color: #63efff
 
 # Laparoscopic Complications: Entry and Bowel Injury
 
-Bowel and major retroperitoneal vessel injuries are rare, but half of all entry complications occur during primary access.
+Bowel and major vascular injuries are uncommon but serious. In one systematic review, 55% of reported bowel injuries occurred during abdominal access and insufflation.
 Vascular injuries are usually recognized immediately; bowel injuries are often missed—in one systematic review, 41% were diagnosed >24 hours postoperatively, and all deaths followed delayed recognition.
 Entry complications also include CO₂ gas embolism, extraperitoneal insufflation, and port-site hernia or infection.
-Always empty the bladder first, confirm Veress pressure <10 mmHg, and insert secondary ports under direct vision.
+Empty the bladder before entry; when using a Veress needle, a low opening pressure (often <10 mmHg) supports intraperitoneal placement. Insert secondary ports under direct vision.
 Sources: [1: Ch 17], [9], [17]
 
 ---
@@ -734,9 +732,9 @@ accent-color: #63efff
 
 # Laparoscopic Complications: Urinary Tract and Energy
 
-Laparoscopic hysterectomy carries a higher risk of bladder and ureteric injury than abdominal hysterectomy (OR 2.16; 95% CI 1.19–3.93).
-At the base of the broad ligament, the uterine artery crosses 1 cm above and lateral to the ureter—the classic site of ureteric injury.
-Routine intraoperative cystoscopy detects most, though not all, lower urinary tract injuries (AAGL).
+Laparoscopic hysterectomy has higher odds of urinary-tract injury (bladder or ureter) than abdominal hysterectomy (OR 2.16; 95% CI 1.19–3.93).
+Near the cervix, the ureter passes beneath the uterine artery (“water under the bridge”) within the cardinal ligament, where it is vulnerable during dissection or energy use.
+Intraoperative cystoscopy can identify bladder injury and assess ureteric efflux, but a normal examination does not exclude every injury, including delayed thermal injury (AAGL).
 Identify the ureter explicitly when dissecting broad-ligament or cervical fibroids (ESGE), and avoid thermal energy near vital structures.
 Sources: [1: Ch 17], [7], [10], [19]
 
@@ -758,9 +756,9 @@ accent-color: #63efff
 
 # Hysteroscopic Complications: Fluid Overload
 
-Once the maximum fluid deficit is reached, halt the procedure immediately, catheterize the bladder, measure strict fluid balance, and send urea and electrolytes.
+Stop the procedure when the agreed fluid-deficit limit is reached. If excessive absorption is suspected, start strict fluid-balance monitoring, insert a urinary catheter, and measure serum electrolytes and renal function.
 Asymptomatic fluid overload is managed with fluid restriction and diuretics when appropriate.
-Symptomatic hypervolemic hyponatremia (from hypotonic media such as glycine) risks cerebral edema and requires 3% hypertonic saline in an HDU/ICU setting.
+Symptomatic hypervolemic hyponatremia can cause cerebral edema and requires multidisciplinary urgent treatment in a high-dependency or intensive-care setting; 3% hypertonic saline is an initial treatment under the relevant protocol.
 Sources: [5], [6]
 
 ---
@@ -781,7 +779,7 @@ accent-color: #63efff
 
 # Hysteroscopic Complications: Perforation, Bleeding, Infection, Gas Embolism
 
-Perforation: suspect with sudden loss of distension, persistent bleeding, or severe postoperative pain; thermal perforation requires laparoscopy or laparotomy to exclude bowel injury.
+Perforation: suspect with sudden loss of distension, persistent bleeding, or severe postoperative pain. Perforation with an energized instrument warrants urgent assessment for visceral injury; laparoscopy or laparotomy may be required.
 Bleeding: manage with bimanual uterine compression, then intrauterine balloon tamponade if bleeding persists after fibroid resection (ESGE).
 Infection: defer if pelvic infection is suspected; treat postoperative fever, lower abdominal pain, and purulent discharge promptly (RCOG, Ten Teachers).
 Gas embolism: prime tubing and scope to purge air; suspect on sudden desaturation, drop in end-tidal CO₂, or cardiovascular collapse (BSGE/ESGE).
@@ -805,12 +803,12 @@ accent-color: #63efff
 
 # Key Takeaways
 
-- Empty the bladder before laparoscopy; delayed recognition of bowel injury is the leading cause of mortality.
-- Ectopic pregnancy: salpingectomy is standard; expectant management requires stability, no pain, mass <35 mm, no heartbeat, and hCG ≤1,000 IU/L (or <1,500 IU/L with senior review).
-- Hysteroscopy: PMB with endometrium >4 mm needs assessment; track fluid deficit every 10 minutes to prevent hyponatremia.
-- Fibroids: resect FIGO 0–2 submucosally; counsel on the ~1% hysterectomy risk and sarcoma morcellation risk (avoid power morcellation >50 years).
-- Hysterectomy route: Ten Teachers defaults to laparoscopy, whereas Cochrane and ACOG advise vaginal first when feasible.
-Sources: none
+- For laparoscopy, use safe-entry principles and recognize bowel injury promptly; in one systematic review, every reported death after bowel injury followed delayed recognition.
+- Ectopic pregnancy: follow guideline-based selection; NICE supports expectant management only for stable, pain-free patients meeting its mass, heartbeat, hCG, and follow-up criteria.
+- Hysteroscopy: investigate postmenopausal bleeding using the appropriate endometrial pathway; monitor fluid deficit at least every 10 minutes and stop at the agreed limit.
+- Fibroids: plan the route by FIGO type and individual anatomy; discuss morcellation risks and applicable age-related restrictions.
+- Benign hysterectomy: individualize the route; ACOG prefers vaginal among minimally invasive options when feasible, with laparoscopy an alternative when vaginal surgery is unsuitable.
+Sources: [3], [5], [7], [8], [10], [11], [13], [14], [17]
 
 ---
 
@@ -828,51 +826,4 @@ layout: top
 padding: normal
 accent-color: #63efff
 
-# References (1/2)
-
-1. Crosbie EJ, Kenny LC, eds. Gynaecology by Ten Teachers. 21st ed. CRC Press; 2024.
-2. Hoffman BL, et al. Williams Gynecology. 4th ed. McGraw Hill; 2020.
-3. De Silva PM, et al. RCOG Green-top Guideline 59, Outpatient Hysteroscopy. BJOG. 2024.
-4. ACOG Committee Opinion 800, The Use of Hysteroscopy. Obstet Gynecol. 2020.
-5. Umranikar S, et al. BSGE/ESGE fluid distension media guideline. Gynecol Surg. 2016.
-6. Munro MG, et al. AAGL Practice Report: Hysteroscopic Distending Media. J Minim Invasive Gynecol. 2013.
-7. Saridogan E, et al. ESGE fibroid recommendations, Part 1. Facts Views Vis ObGyn. 2024.
-8. Clark TJ, et al. ESGE fibroid recommendations, Part 2. Facts Views Vis ObGyn. 2024.
-9. Vilos GA, et al. SOGC Guideline 412, Laparoscopic Entry. J Obstet Gynaecol Can. 2021.
-10. Pickett CM, et al. Surgical approach to hysterectomy. Cochrane Database Syst Rev. 2023.
-11. ACOG Committee Opinion 701, Choosing the Route of Hysterectomy. Obstet Gynecol. 2017.
-12. ACOG Practice Bulletin 174, Evaluation and Management of Adnexal Masses. Obstet Gynecol. 2016.
-13. ACOG Practice Bulletin 193, Tubal Ectopic Pregnancy. Obstet Gynecol. 2018.
-
----
-
-title-size: 1.0
-subtitle-size: 1.0
-body-size: 1.0
-title-color: #ffffff
-subtitle-color: #ffffff
-body-color: #ffffff
-title-font: sans
-subtitle-font: serif
-body-font: sans
-align: left
-layout: top
-padding: normal
-accent-color: #63efff
-
-# References (2/2)
-
-14. NICE Guideline NG126, Ectopic Pregnancy and Miscarriage. 2019; updated 17 June 2026 (anti-D).
-15. ASRM Practice Committee. Role of tubal surgery in the era of ART. Fertil Steril. 2021.
-16. Becker CM, et al. ESHRE Guideline: Endometriosis. Hum Reprod Open. 2022.
-17. Llarena NC, et al. Bowel injury in gynecologic laparoscopy. Obstet Gynecol. 2015.
-18. El-Sayed M, et al. Safe use of electrosurgery in laparoscopic surgery. Obstet Gynaecol. 2020.
-19. AAGL. Intraoperative cystoscopy in laparoscopic hysterectomy. J Minim Invasive Gynecol. 2012.
-20. RCOG Green-top Guideline 62, Ovarian Masses in Premenopausal Women. 2011 (reviewed 2025).
-21. Vilos GA, et al. Good practice with fluid management in operative hysteroscopy. Int J Gynaecol Obstet. 2025;168(1):118–125.
-22. ASRM Practice Committee. Pathogenesis, consequences, and control of peritoneal adhesions in gynecologic surgery. Fertil Steril. 2013.
-23. Newman L, Rosen M. Operative Laparoscopy. In: Keder L, Olsen ME, eds. Gynecologic Care. Cambridge University Press; 2018.
-24. RCOG Consent Advice No. 13, Morcellation for Abdominal or Laparoscopic Myomectomy or Hysterectomy. 2024.
-25. Munro MG, et al. FIGO classification system (PALM-COEIN) for AUB. Int J Gynaecol Obstet. 2011;113(1):3–13.
-26. Bhave Chittawar P, et al. Minimally invasive versus open myomectomy. Cochrane Database Syst Rev. 2014.
-Terrain: MONOLITH by kaolti, MIT License. 3D models: [CREDITS TO ADD].
+# References & Resources

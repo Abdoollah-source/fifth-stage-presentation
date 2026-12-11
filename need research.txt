@@ -1,0 +1,155 @@
+Slide 2 — “Scope: Two Cavities, Two Routes”
+
+The claim is supported with an important distinction: laparoscopic surgery likely lowers de novo anterior abdominal wall adhesions because the incision is shorter; this does not mean laparoscopy always reduces all intra-abdominal adhesions. Careful tissue handling and meticulous hemostasis are adhesion-reduction principles. The local hosted index identifies [22] as the superseded ASRM 2013 opinion; ASRM's 2019 replacement directly supports these points. Update the hosted entry for [22] to the 2019 opinion and retain the narrow wording. Sources: https://www.asrm.org/practice-guidance/practice-committee-documents/postoperative-adhesions-in-gynecologic-surgery-a-committee-opinion-2019/ and https://pubmed.ncbi.nlm.nih.gov/9154785/.
+Slide 3 — “Laparoscopy: Diagnostic Indications”
+
+Corrected in slides.md: the symptomatic-subfertility threshold was removed. NICE NG257 recommends HSG, or HyCoSy where available, when pelvic comorbidity is not suspected, and laparoscopy with dye when comorbidities such as PID, previous ectopic pregnancy, or endometriosis warrant simultaneous pelvic assessment. Add source [28] (NICE NG257, recommendation 1.18.13–1.18.15) to the hosted references page: https://www.nice.org.uk/guidance/ng257/chapter/Investigation-of-fertility-problems-and-management-strategies. Ten Teachers chapter/page citation and ESHRE 2022 [16] mapping still need final hosted-page reconciliation.
+
+Reference update reminder: retain the ESHRE 2022 guideline [16] and Ten Teachers Chapter 11 when revising the references/resources page; the guideline changes the diagnostic framing for suspected endometriosis.
+Slide 5 — references/resources page update (claim checked; citation still needs adding)
+
+Add a source for the claim that blind endometrial sampling can miss focal lesions: Di Spiezio Sardo A, et al. “Endometrial biopsy under direct hysteroscopic visualisation versus blind endometrial sampling for the diagnosis of endometrial hyperplasia and cancer: Systematic review and meta-analysis.” Facts Views Vis Obgyn. 2022;14(2):103–110. DOI: 10.52054/FVVO.14.2.023. The review supports better sample adequacy and fewer failures to detect hyperplasia/cancer with hysteroscopic visualization, but included only four studies (1,295 participants), with low-quality/heterogeneous evidence; keep the slide’s wording appropriately qualified.
+Slide 6 — “Hysteroscopy: Operative Indications”
+
+Corrected in slides.md: removed “chronic” and the unsupported claim that hysteroscopy is proven to minimize trauma. The slide now describes hysteroscopic removal as an option for selected RPOC based on clinical status and imaging, and states that fertility advantage over vacuum aspiration has not been shown. Ten Teachers Ch 12 (PDF viewer p. 355) supports using less-traumatic approaches to reduce uterine scarring but does not specifically establish hysteroscopy as superior. The 2020 systematic review/meta-analysis was predominantly non-comparative and heterogeneous; a 2023 randomized trial in incomplete miscarriage found no higher subsequent pregnancy rate with hysteroscopy than vacuum aspiration and did not support hysteroscopy as first-line treatment. Add source [29] (randomized trial, https://pmc.ncbi.nlm.nih.gov/articles/PMC10091175/) and [30] (Vitale et al., https://doi.org/10.1016/j.jmig.2020.10.028) to the hosted references page.
+
+Reference update reminder (claim checked): add the FSRH Guideline on Intrauterine Contraception (March 2023), section 14.8.1, for difficult IUD removal. It advises confirming location and pregnancy status, trying suitable simpler retrieval methods when appropriate, and referring for specialist review; hysteroscopy is occasionally required.
+Slide 7 — “Laparoscopy: Contraindications and Cautions”
+
+Updated after source review: steep Trendelenburg/pneumoperitoneum clearly raise intraocular pressure; a prospective gynecologic-laparoscopy study reports increased optic-nerve-sheath diameter (a surrogate for intracranial pressure), so slide wording now says ICP “may increase” and identifies the surrogate. Add source [31]: https://link.springer.com/article/10.1186/s12871-024-02624-4. Do not name acute narrow-angle glaucoma or retinal detachment as formal contraindications without a gynecologic guideline. The individualized VP-shunt caution is supported only by low-level case/review evidence; retain cautious language. Still verify the general contraindication sources and the claim that uncorrected coagulopathy or severe uncompensated cardiopulmonary disease may preclude surgery by any route. Newman & Rosen: https://www.cambridge.org/core/books/abs/gynecologic-care/operative-laparoscopy/FB7CE48EDC71D9E4F955321CCC0E4C54. AUA BLUS Handbook: https://www.auanet.org/Documents/education/BLUS-Handbook.pdf.
+
+Slide 8 — “Laparoscopy: Patient Selection and Conversion”
+
+Reference update: add the Society of Laparoscopic & Robotic Surgeons, “Prevention and Management of Intraabdominal and Pelvic Catastrophes,” https://sls.org/the-3rd-edition-prevention-management/chapter-37/ (supports emptying the bladder before surgery to reduce initial-entry injury, using alternative puncture sites after abdominal incisions, and treating conversion as sound surgical judgment). Add FIGO best-practice surgical-consent guidance, https://doi.org/10.1002/ijgo.15174 (covers consent for possible progression from laparoscopy to laparotomy and repair of injured organs). Retain SOGC Guideline 412 for choosing alternative laparoscopic entry sites based on history and patient characteristics.
+
+Slide 9 — “Equipment and Operating-Room Setup”
+
+Reference update: cite the WHO Surgical Safety Checklist and its three checkpoints (before anaesthesia, before incision, before leaving the operating room): https://www.who.int/teams/integrated-health-services/quality-of-care-and-patient-safety/patient-safety-guidance-and-tools/safe-surgery/tool-and-resources. Add ACOG Practice Bulletin No. 232 on gynecologic-surgery VTE prevention (risk assessment and prophylaxis): https://pubmed.ncbi.nlm.nih.gov/34259490/. Add SLS “Laparoscopic Access” for general anaesthesia, lithotomy positioning, and padded leg supports: https://sls.org/the-3rd-edition-prevention-management/chapter-8/. The 2-mm microlaparoscope statement was removed because it is a niche historical detail, not essential to the setup summary.
+
+Image added: Ten Teachers, Chapter 17, PDF viewer p. 468, Figure 17.2 (WHO surgical checklist); extracted to resources/images/9/01-who-surgical-safety-checklist.png.
+
+Slide 10 — “Energy Sources: How Injuries Happen and How to Prevent Them”
+
+Reference update: retain and link source [18] as El-Sayed M, Mohamed S, Saridogan E. “Safe use of electrosurgery in gynaecological laparoscopic surgery.” *The Obstetrician & Gynaecologist*. 2020;22:9–20. https://doi.org/10.1111/tog.12620. It supports the distinction between monopolar stray-current hazards and thermal/insulation risks shared with bipolar instruments, the lowest effective power and short activations, keeping the tip visible and beyond the metal trocar, mechanical haemostasis near vital structures, and the limits of visual insulation checks.
+
+Image note: no directly relevant electrosurgery figure was identified in the Ten Teachers pages reviewed for this chapter, so no textbook image was added to slide 10.
+
+Slide 11 — “Abdominal Entry, Pneumoperitoneum, and Port Placement”
+
+Research before finalizing references: confirm the current status of SOGC Guideline 412. It was published in March 2021 and states its content should be reviewed after 5 years, so its review date has arrived. Search did not identify a replacement, but confirm with SOGC before presenting it as current. A 2025 narrative review discusses newer entry-practice patterns; assess whether any changes to the teaching point are warranted while keeping the evidence level clear. Palmer point contraindications and the <10 mmHg / transient 20–30 mmHg recommendations in this slide come from Guideline 412; do not imply those pressures are universal or apply the transient high pressure to all patients.
+
+Slide 12 — “Adnexal Masses”
+
+The broad claim that symptomatic benign cysts larger than 5 cm are managed by laparoscopic cystectomy was narrowed. Ten Teachers Chapter 11 (printed p. 167; PDF viewer p. 326, Figure 11.1) says management depends on symptoms and describes observation with repeat ultrasound for asymptomatic functional cysts; laparoscopic cystectomy may be considered when symptoms persist. It also notes that cystectomy or oophorectomy may be needed. Confirm local practice and current RCOG Green-top 62 status before finalizing recommendations. RCOG’s official page says the guideline was reviewed in 2025 and an update is in development. Avoid a blanket “>5 cm means surgery” threshold unless a named current guideline supports it.
+
+Before finalizing the resources page, confirm the exact current ACOG Practice Bulletin 174 referral criteria and whether a newer ACOG source supersedes the 2016 bulletin. Do not add a numeric RMI referral threshold to the slide without naming the guideline, because thresholds differ (for example, NICE CG122 uses RMI I ≥250).
+
+Textbook figure to revisit: Ten Teachers, Chapter 11, Figure 11.1, printed p. 167 / local PDF viewer p. 326: three transvaginal ultrasound images (simple ovarian cyst, corpus luteal cyst, dermoid cyst). Extracted for slide 12 to resources/images/12/01-ten-teachers-fig-11-1-ovarian-cysts.png.
+
+Textbook figures to revisit after the slide audit:
+- Chapter 17, Figure 17.2, WHO surgical safety checklist; local PDF viewer p. 468; extracted for slide 9.
+- Chapter 17, Figure 17.3, gynaecological incisions; local PDF viewer pp. 468–469; extracted for slide 8.
+- Chapter 17, Figure 17.4, flexible fibre-optic hysteroscope; local PDF viewer p. 485; extracted for slide 6.
+- Chapter 17, Figures 17.6 and 17.7, laparoscope schematic and bilateral endometriomas; already extracted for slide 4; exact PDF viewer page numbers still need recording.
+Slide 13 — “Tubal Surgery and Hydrosalpinx”
+
+The slide’s selection factors are consistent with ASRM: choose reparative surgery versus IVF based on patient age/ovarian reserve, tubal-disease location and severity, other infertility factors, surgical expertise and patient preference. ASRM supports salpingectomy or proximal tubal occlusion before IVF for poor-prognosis hydrosalpinx. Wording was narrowed from “hydrosalpinx fluid impairs implantation” to “to improve IVF outcomes,” avoiding a stronger mechanistic claim than necessary. Retain ASRM Committee Opinion 2021 ([15]) in the resource list.
+
+Textbook figure to revisit: Ten Teachers, Chapter 7, Figure 7.3, local PDF viewer p. 209. It shows an HSG with normal tubal patency, a pictorial normal HSG, and an abnormal HSG with pockets suggesting blocked tubes. This could support a tubal-factor explanation, but it does not directly illustrate hydrosalpinx treatment; decide later whether it belongs in this slide. No image was added to the slide folder.
+Slide 14 — “Ectopic Pregnancy”
+
+Checked against Ten Teachers Chapter 5 (local PDF viewer pp. 149–150) and NICE NG126. The textbook supports expectant management for stable/asymptomatic patients with a tubal mass <35 mm, no visible heartbeat, hCG <1,000 IU/L (with senior input up to 1,500), and follow-up; it describes laparoscopy as the standard surgical approach and salpingectomy as the operation of choice, with conservative surgery mainly for an absent or damaged contralateral tube. NICE matches the slide’s hCG monitoring and salpingotomy follow-up, and its current NG126 page was last updated 17 June 2026. Confirm that the resources page identifies this current version and retains ACOG Practice Bulletin 193 ([13]).
+
+Textbook figure to revisit: Ten Teachers, Chapter 5, Figure 5.3, local PDF viewer p. 146: laparoscopic image of a tubal ectopic pregnancy with labels for uterus, ovary, tube and ectopic pregnancy. Highly relevant as an illustrative image for this slide; no image was added to the slide folder.
+Slide 15 — “Laparoscopic Myomectomy: Selection and Consent”
+
+The general “~1% unplanned hysterectomy” statement was removed. The cited 1.0% figure came from a selected case series of open myomectomy in patients with uterine size at least 16 weeks; it is not a general rate for laparoscopic myomectomy. ESGE describes myomectomy suitability and risk as individualized by fibroid burden, patient goals, and surgical expertise. RCOG advises against morcellation over age 50 or after menopause; FDA warns against power morcellation in these groups and recommends compatible containment when it is used for an appropriate patient. RCOG’s 2024 consent advice says there is no current evidence that bags reduce disseminated fibroids or upstaging of an undiagnosed sarcoma. The exact [24] reference remains to be identified and should be reconciled with the references webpage.
+
+Slide 16 — “Laparoscopic Myomectomy: Technique”
+
+Checked against ESGE Good Practice Recommendations (2024), https://doi.org/10.52054/FVVO.16.3.041. The incision-placement, pseudocapsule enucleation with traction/countertraction, and layered myometrial closure points are supported. ESGE also advises limiting extensive diathermy, avoiding sutures through the endometrial cavity, and closing dead space. No clinical claim on this slide remains open from this check. Ten Teachers Chapter 12 (local PDF viewer pp. 361–362) covers surgical selection, laparoscopic myomectomy, bleeding/hysterectomy risk, and morcellation, but not the detailed operative sequence. Figure 12.3 (viewer p. 356) illustrates fibroid locations and may be more useful for the FIGO/classification slide; no directly relevant Ten Teachers myomectomy-technique figure was identified in the pages reviewed. ESGE 2024 Figure 1A–H shows a relevant laparoscopic myomectomy sequence and layered repair; revisit this open-access figure set if an external illustration is considered later: https://pmc.ncbi.nlm.nih.gov/articles/PMC11569431/.
+
+Reference follow-up: ensure source [7] resolves to the full ESGE 2024 recommendation and DOI. Confirm or replace source [24] before finalizing the references page.
+
+Slide 17 — “Hysteroscopy: Assessment and Polypectomy”
+
+Checked against RCOG Green-top 59 (2024): systematic inspection/documentation and mechanical tissue-removal systems preferred over miniature bipolar electrodes for outpatient endometrial polypectomy (Grade A). This is a recommendation with limited comparative trial evidence, not a universal device mandate. Ten Teachers 21st ed. Ch 12 (PDF viewer p. 355, Fig. 12.2) illustrates an endometrial polyp; Ch 17 (pp. 482, 485–486) describes cavity inspection, polyp removal, and operative hysteroscopy.
+
+Slide 18 — “Hysteroscopic Myomectomy”
+
+Checked against ESGE 2024 Part 2: map size/location and type, assess myometrial free margin for type 2 lesions, use appropriate resection direction/cleavage plane, avoid unnecessary thermal injury. Keep these technique points contextual to trained operators and case selection. Ten Teachers 21st ed. Ch 12 (PDF viewer pp. 355–360) covers hysteroscopy, cavity assessment, and removal of submucosal fibroids, but not the detailed retrograde resection technique; that remains attributed to ESGE.
+
+Slide 19 — “FIGO Classification of Fibroids”
+
+Corrected the conflation of the FIGO leiomyoma subclassification with PALM-COEIN: leiomyoma types are used within PALM-COEIN’s “L” category. Type 3 contacts the endometrium but is entirely intramural; types 0–2 and 5–7 describe their relation to cavity/serosa; type 8 covers other sites; hybrids use two numbers. Ten Teachers 21st ed. Ch 12 identifies fibroid location and includes Fig. 12.3 (PDF viewer p. 356), but it does not replace the primary FIGO source for the full subclassification. Source [25] still needs to be added to the hosted references page: Munro et al. (2011), DOI 10.1016/j.ijgo.2010.11.011.
+
+Slide 20 — “Choosing the Route for Fibroids”
+
+Removed categorical route/size cutoffs: the consulted recommendations base decisions on FIGO type, size, number, anatomy/free margin, goals, and expertise, not one universal 3–5 cm cutoff. Ten Teachers 21st ed. Ch 12 (PDF viewer pp. 358–362) says route depends on individual disease and goals, describes myomectomy for fertility preservation and laparoscopic/open approaches, and counsels about bleeding and hysterectomy risk; it does not establish one route threshold. Cochrane evidence supports less early postoperative pain after laparoscopic vs open myomectomy at 6 and 48 hours; blood-loss differences are inconclusive. Source [26] is absent from the hosted source list; identify it as the 2014 Cochrane myomectomy review before publishing.
+
+Slide 21 — “Endometriosis: Laparoscopic Management”
+
+Aligned with ESHRE 2022: do not routinely operate on ovarian endometrioma before ART to improve live birth; consider surgery for pain or follicle access and account for possible ovarian-reserve harm. When surgery is indicated, cystectomy rather than drainage/coagulation reduces recurrence and pain; hormonal suppression may reduce recurrence when immediate conception is not planned, while hormones do not improve spontaneous pregnancy rates. Removed the unqualified “up to 30%” figure. Ten Teachers 21st ed. Ch 11 (PDF viewer pp. 335–338) also discusses fertility, ovarian tissue damage, individualized surgery, and specialist care for deep disease; its evidence framing differs in places from ESHRE, so the slide keeps current ESHRE recommendations as the basis for the ART statement.
+
+Slide 22 — “Endometrial Ablation”
+
+Removed universal ≤10-week/<3-cm eligibility, blanket “always biopsy,” and undefined “~80% success” statements. Ten Teachers 21st ed. Ch 4 (PDF viewer p. 127) does state a ≤10-week uterus/<3-cm fibroid criterion and says first-generation techniques have been replaced by second-generation devices; these are presented as textbook-era statements, not universal modern criteria. The slide instead uses individualized, device-specific suitability. SOGC Guideline 453 (2024) supports preoperative assessment and restricting treatment to selected patients who do not desire future pregnancy. Pregnancy can still occur and may have serious consequences; counsel about contraception. Add source [27]: SOGC Guideline No. 453, DOI 10.1016/j.jogc.2024.102641. Ten Teachers Ch 17 (PDF viewer p. 483) describes the procedure but its table’s “80% success” wording is ambiguous and is not used.
+
+Slide 23 — “Hysterectomy: Choosing the Route”
+
+Distinguished ACOG’s recommendation from comparative evidence: ACOG favors minimally invasive surgery when feasible and vaginal hysterectomy among minimally invasive routes; laparoscopy is preferable to abdominal hysterectomy when vaginal surgery is unsuitable. Cochrane does not “advise” a route. Ten Teachers 21st ed. Ch 17 (PDF viewer p. 494) calls laparoscopy the usual default in a case example, then qualifies vaginal and open routes by prolapse, pelvic-floor repair, fibroid size/number, and surgeon judgment. The slide labels this as a case example rather than a universal guideline.
+
+Slide 24 — “Hysterectomy: Recovery Versus Risk”
+
+Verified against 2023 Cochrane: vaginal vs abdominal return to normal activities is about 10.9 days faster (moderate certainty); laparoscopic vs abdominal may be about 13 days faster (low certainty) with higher urinary-tract injury odds (OR 2.16; 95% CI 1.19–3.93; moderate certainty). Vaginal vs laparoscopic showed no clear difference in return to normal activity, with shorter operative time and hospital stay reported for vaginal surgery. Retain certainty qualifiers.
+
+Slide 25 — “Hysteroscopy: Precautions and Preoperative Planning”
+
+RCOG Green-top 59 (2024) and ACOG Committee Opinion 800 support delaying hysteroscopy for suspected genital-tract infection/pyometra, excluding pregnancy as appropriate, scheduling diagnostic hysteroscopy in the follicular phase for regular premenopausal cycles, selecting setting by pathology/patient/operator factors, and not using cervical ripening routinely while considering it for stenosis/pain risk. Ten Teachers 21st ed. Ch 17 (PDF viewer pp. 485–486) supports the diagnostic/operative uses and lists perforation, cervical damage with dilation, and ascending infection if infection is present; it does not supply all the timing and cervical-ripening recommendations, which remain attributed to ACOG/RCOG.
+
+Slide 26 — “Hysteroscopes and Instruments”
+
+Corrected rigid/flexible distinction: RCOG leaves scope choice to clinician discretion; flexible scopes may reduce pain while rigid scopes may provide better images, quicker exams, or fewer failures. RCOG supports diagnostic scopes ≤3.5 mm (Grade A), expandable operative channels (Grade B), and mechanical systems over miniature bipolar electrodes for outpatient polyps (Grade A). Ten Teachers 21st ed. Ch 17 (PDF viewer p. 485) confirms flexible outpatient scopes and rigid fluid-flow scopes suitable for bleeding and polypectomy; Fig. 17.4 is the flexible fibre-optic hysteroscope.
+
+Slide 27 — “Distension Media: Choice and Pressure”
+
+Checked against BSGE/ESGE 2016 and RCOG 2024: isotonic electrolyte-containing media with bipolar energy/mechanical devices; electrolyte-free hypotonic media only with monopolar energy; no CO₂ for operative hysteroscopy; lowest adequate pressure, below MAP for operative procedures. Gravity, pressure bags, and automated systems may all be used; automated systems help with pressure/deficit monitoring in prolonged complex cases.
+
+Slide 28 — “Fluid Deficit Limits”
+
+BSGE/ESGE 2016 supports stop thresholds of 1,000 mL hypotonic or 2,500 mL isotonic in otherwise healthy patients; suggested lower upper limits for elderly/comorbid patients are 750/1,500 mL, with individualized pre-agreed limits. AAGL 2013 gives 1,000/750 mL hypotonic limits and says a safe isotonic maximum is unclear; BSGE/ESGE uses 2,500 mL as a consensus stop threshold. Vilos et al. 2025 advises aiming below 1,000 mL non-ionic and 1,500 mL ionic. These are not declarations of universally safe volumes; retain guideline and patient-group labels.
+
+Slide 29 — “Office Hysteroscopy”
+
+Checked against RCOG 2024: use a suitably equipped/staffed private outpatient setting with resuscitation/recovery facilities; vaginoscopy is standard unless a speculum is needed (e.g., local anesthesia or dilatation); standard-dose oral NSAIDs one hour before; consider TENS if NSAIDs are declined/contraindicated, and offer 50:50 nitrous oxide/oxygen as an option. Removed unsupported blanket claims that vaginoscopy reduces procedure time and vasovagal episodes. RCOG names cervical anesthesia/dilatation—not “blind biopsy”—as reasons a speculum may be needed.
+
+Slide 30 — “Laparoscopic Complications: Entry and Bowel Injury”
+
+Llarena et al. systematic review supports 55% of reported bowel injuries occurring during access/insufflation, delayed diagnosis >1 day in 41%, and all deaths following delayed recognition. The original “half of entry complications” imprecisely reversed the statistic and was replaced. Empty bladder/low Veress opening pressure/direct-vision secondary ports are general entry safety points; confirm SOGC 412 status because its review date has arrived.
+
+Slide 31 — “Laparoscopic Complications: Urinary Tract and Energy”
+
+Corrected anatomy: near the cervix, the ureter passes beneath the uterine artery in the cardinal ligament (“water under the bridge”); removed the unsupported “1 cm above and lateral” description. Cochrane OR specifically compares urinary injury in laparoscopic vs abdominal hysterectomy. Cystoscopy can reveal injury and ureteric efflux but does not rule out every injury, especially delayed thermal injury. ESGE advises explicit ureter identification when anatomy is distorted by broad-ligament/cervical fibroids. Ten Teachers Ch 17 (PDF viewer pp. 488–489) supports bladder emptying and general visceral-injury cautions, but does not provide the detailed ureter-course/cystoscopy claims; those remain supported by the cited anatomy and AAGL sources.
+
+Slide 32 — “Hysteroscopic Complications: Fluid Overload”
+
+Aligned with BSGE/ESGE: stop at the agreed deficit limit; where excessive absorption is suspected, monitor fluid balance, insert a urinary catheter, and check serum electrolytes/renal function. Asymptomatic hypervolemia may be managed with fluid restriction with or without diuretics. Symptomatic hypervolemic hyponatremia needs multidisciplinary HDU/ICU care; 3% saline is initial treatment under the relevant protocol. This is a teaching summary, not a standalone treatment protocol.
+
+Slide 33 — “Hysteroscopic Complications: Perforation, Bleeding, Infection, Gas Embolism”
+
+Softened the absolute claim that every thermal perforation requires laparoscopy/laparotomy: perforation with an energized instrument warrants urgent assessment for visceral injury; operative inspection may be required. ESGE supports balloon tamponade for persistent bleeding after hysteroscopic myomectomy; RCOG covers infection prevention/recognition; BSGE/ESGE covers gas/air embolism. Ten Teachers Ch 17 (PDF viewer pp. 486, 488–489) lists uterine perforation, cervical damage, ascending infection, and general bowel/vascular injury but does not give the detailed response protocol; retain the guideline citations for management.
+
+Slide 34 — “Key Takeaways”
+
+Removed the unsupported ~1% hysterectomy risk, broad “leading cause of mortality” wording, unexplained “PMB,” and statement that Cochrane advises a hysterectomy route. Takeaway citations now map to source IDs, subject to reconciling missing [25]–[27].
+
+Slide 35 — “References & Resources”
+
+The slide remains a heading/QR destination, not a bibliography. Before publication, reconcile every in-deck citation with the hosted resource page, especially missing [25] FIGO paper, [26] Cochrane myomectomy review, [27] SOGC Endometrial Ablation Guideline No. 453, [28] NICE NG257 tubal-patency recommendations, [29] randomized hysteroscopy vs vacuum aspiration trial, [30] RPOC systematic review, and [31] optic-nerve-sheath/ICP study. Update [22] from the superseded 2013 ASRM adhesion opinion to its 2019 replacement. The local Ten Teachers 21st-edition checks for slides 17–34 are recorded above; online checks do not substitute for final reference-page mapping.
+
+Figures to revisit from the textbook:
+- Fibroid-location candidate: Chapter 12 Figure 12.3, local PDF viewer p. 356.
+- Hysteroscope-equipment candidate: Chapter 17 Figure 17.4, local PDF viewer p. 485.
+These are candidates only; not extracted/added to slide folders.
+
+Ten Teachers 21st-edition checks completed for slides 17–34 (PDF viewer page numbers): Ch 12 pp. 355–362 (polyp, adhesions, fibroid assessment and myomectomy); Ch 11 pp. 335–338 (endometriosis and fertility/surgery); Ch 4 p. 127 (ablation criteria and generation statement); Ch 17 pp. 482–489 (hysteroscopy, scope types, laparoscopy complications); p. 494 (case-based hysterectomy route selection). These checks confirm only the specific points stated above, not every claim on those slides.
