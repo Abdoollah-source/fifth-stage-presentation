@@ -321,7 +321,16 @@ body {
   transform: none;
 }
 
+.resource-qr.is-slide {
+  left: 50%;
+  top: 62%;
+  width: min(56vw, 60vh, 600px);
+  min-width: 250px;
+  transform: translate(-50%, -50%);
+}
+
 @media (max-width: 700px) {
   .resource-qr { min-width: 220px; }
   .resource-qr.is-outro { width: min(30vw, 25vh, 220px); min-width: 150px; }
+  .resource-qr.is-slide { top: 60%; width: min(78vw, 58vh, 480px); min-width: 180px; }
 }

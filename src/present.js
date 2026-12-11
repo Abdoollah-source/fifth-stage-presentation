@@ -29,6 +29,7 @@ export function initPresenter({
     const prevSlideIndex = currentSlide
     currentSlide = index
     afterPresentation = false
+    panels.setResolutionWindow?.(index)
     panels.collapseAllVisuals?.({ instant: Math.abs(index - prevSlideIndex) > 1 })
     const pose = panels.getPose(index)
     if (pose) {

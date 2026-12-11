@@ -288,6 +288,24 @@ function computeCollageSlots(count, slideW, slideH, aspects = []) {
   }
 
   if (count === 2) {
+    const aspect0 = getAspect(0)
+    const aspect1 = getAspect(1)
+    if (aspect0 >= 1.25 && aspect1 >= 1.25) {
+      // Two landscape images read better as a vertical pair. Use one shared
+      // width and preserve each image's natural aspect so neither is cropped.
+      const stackScale = Math.min(1, (areaH - gap) / (areaW / aspect0 + areaW / aspect1))
+      const cardW = areaW * stackScale
+      const cardH0 = cardW / aspect0
+      const cardH1 = cardW / aspect1
+      const totalH = cardH0 + gap + cardH1
+      const topY = totalH * 0.5
+      const radius = Math.min(rBase, Math.min(cardW, cardH0, cardH1) * 0.08)
+      return [
+        { x: 0, y: topY - cardH0 * 0.5, w: cardW, h: cardH0, radius },
+        { x: 0, y: topY - cardH0 - gap - cardH1 * 0.5, w: cardW, h: cardH1, radius },
+      ]
+    }
+
     const row = solveRowLayout([getAspect(0), getAspect(1)], areaW, areaH, gap)
     let curX = -row.totalW * 0.5
     return row.items.map((it) => {
@@ -397,17 +415,8 @@ function createDockCaptionTexture(count, batchCount, renderer) {
   const ctx = canvas.getContext('2d')
   ctx.clearRect(0, 0, 512, 96)
 
-  const batchSuffix = batchCount > 1 ? ` (${batchCount} SETS)` : ''
-  const label = `${count} ATTACHED VISUAL${count === 1 ? '' : 'S'}${batchSuffix}  →`
-  ctx.font = '600 22px "Segoe UI", system-ui, -apple-system, sans-serif'
-  ctx.textAlign = 'right'
-  ctx.textBaseline = 'middle'
-  ctx.shadowColor = 'rgba(4, 8, 16, 0.72)'
-  ctx.shadowBlur = 12
-  ctx.shadowOffsetX = 3
-  ctx.shadowOffsetY = 4
-  ctx.fillStyle = 'rgba(226, 236, 248, 0.92)'
-  ctx.fillText(label, 496, 48)
+  // Preserve the caption texture and placement while keeping the presentation
+  // collage free of the development-only attachment count label.
 
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = THREE.SRGBColorSpace

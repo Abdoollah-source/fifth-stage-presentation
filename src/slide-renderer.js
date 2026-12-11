@@ -686,6 +686,254 @@ function drawStyledTextLine(ctx, text, anchorX, y, align, fontSize, elStyle, sca
   ctx.restore()
 }
 
+// Visual language adapted from Presentation-first-3-slides.html. Keep this
+// renderer local to the existing canvas textures so the 3D panel pipeline,
+// edit data, and slide content remain unchanged.
+const REFERENCE_PALETTE = {
+  paper: '#F3EEE4',
+  ink: '#0F2A2E',
+  terra: '#B5391F',
+  ochre: '#D6A23F',
+  rule: '#D3C9B5',
+  muted: '#55686A',
+  body: '#2C4448',
+}
+
+function drawReferenceEmblem(ctx, x, y, size, color, accent) {
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.lineWidth = Math.max(1.5, size * 0.045)
+  ctx.beginPath()
+  ctx.arc(x, y, size * 0.43, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.strokeStyle = accent
+  ctx.lineWidth = Math.max(2.5, size * 0.09)
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.arc(x, y, size * 0.31, -Math.PI * 0.48, Math.PI * 0.43)
+  ctx.stroke()
+  ctx.fillStyle = REFERENCE_PALETTE.ochre
+  ctx.beginPath()
+  ctx.arc(x + size * 0.31, y, size * 0.065, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
+function drawReferenceBackground(ctx, entry, cw, ch) {
+  const isCover = Number(entry?.n) === 1
+  const scale = ch / 540
+  ctx.clearRect(0, 0, cw, ch)
+  ctx.fillStyle = isCover ? REFERENCE_PALETTE.ink : REFERENCE_PALETTE.paper
+  ctx.fillRect(0, 0, cw, ch)
+
+  if (isCover) {
+    ctx.save()
+    ctx.strokeStyle = 'rgba(243, 238, 228, 0.13)'
+    ctx.lineWidth = Math.max(1, scale)
+    const cx = cw - 130 * scale
+    const cy = 220 * scale
+    for (const radius of [270, 210, 150, 90]) {
+      ctx.beginPath()
+      ctx.strokeStyle = radius === 90 ? 'rgba(214, 162, 63, 0.7)' : 'rgba(243, 238, 228, 0.13)'
+      ctx.arc(cx, cy, radius * scale, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    ctx.restore()
+  } else {
+    // A barely-there warm surface gradient and the reference's top-right mark.
+    const gradient = ctx.createLinearGradient(0, 0, 0, ch)
+    gradient.addColorStop(0, '#F7F3EA')
+    gradient.addColorStop(1, REFERENCE_PALETTE.paper)
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, cw, ch)
+    drawReferenceEmblem(ctx, cw - 64 * scale, 60 * scale, 34 * scale, REFERENCE_PALETTE.ink, REFERENCE_PALETTE.terra)
+  }
+}
+
+function drawReferenceSlideContent(ctx, entry, cw, ch, scaleFactor, skipElement) {
+  const isCover = Number(entry?.n) === 1
+  const title = String(entry?.title || '')
+  const rawBody = String(entry?.body || '')
+  const sourceMatch = rawBody.match(/^\s*Sources:\s*.*$/im)
+  const source = sourceMatch ? sourceMatch[0].trim() : ''
+  const body = rawBody
+    .replace(/^\s*Sources:\s*.*$/im, '')
+    .trim()
+  const lines = (skipElement === 'body' || skipElement === 'bullets' ? [] : body.split(/\r?\n/))
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const scale = ch / 540
+
+  if (isCover) {
+    const x = 64 * scale
+    if (skipElement !== 'title' && title) {
+      ctx.save()
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'top'
+      ctx.fillStyle = REFERENCE_PALETTE.paper
+      ctx.font = `600 ${74 * scale}px Georgia, 'Times New Roman', serif`
+      const titleLines = wrapText(ctx, title, cw - x * 2, ctx.font)
+      let y = 118 * scale
+      for (const line of titleLines) {
+        ctx.fillText(line, x, y)
+        y += 74 * scale * 0.95
+      }
+      ctx.restore()
+    }
+
+    const presenterIndex = lines.findIndex((line) => /^presenters\s*$/i.test(line))
+    const presenterLines = presenterIndex >= 0 ? lines.slice(presenterIndex + 1) : []
+    const names = presenterLines.filter((line) => !/^[-•]\s*Institution:/i.test(line) && !/^Sources:/i.test(line))
+    const presY = ch - 92 * scale
+    ctx.save()
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillStyle = REFERENCE_PALETTE.ochre
+    ctx.font = `600 ${17 * scale}px 'Segoe UI', Arial, sans-serif`
+    ctx.fillText(presenterIndex >= 0 ? lines[presenterIndex].toUpperCase() : 'PRESENTERS', x, presY)
+    ctx.fillStyle = REFERENCE_PALETTE.paper
+    ctx.font = `${19 * scale}px 'Segoe UI', Arial, sans-serif`
+    const gap = 26 * scale
+    let nameX = x
+    const nameY = presY + 28 * scale
+    for (const name of names) {
+      const cleanName = name.replace(/^[-•]\s*/, '')
+      const width = ctx.measureText(cleanName).width
+      if (nameX + width > cw - x && nameX !== x) break
+      ctx.fillText(cleanName, nameX, nameY)
+      nameX += width + gap
+    }
+    ctx.strokeStyle = 'rgba(243, 238, 228, 0.28)'
+    ctx.lineWidth = Math.max(1, scale)
+    ctx.beginPath()
+    ctx.moveTo(x, ch - 60 * scale)
+    ctx.lineTo(cw - x, ch - 60 * scale)
+    ctx.stroke()
+    ctx.fillStyle = '#B9C9C0'
+    ctx.font = `${18 * scale}px 'Segoe UI', Arial, sans-serif`
+    ctx.restore()
+    return { title: null, subtitle: null, body: null, bullets: null }
+  }
+
+  const x = 64 * scale
+  const right = cw - x
+  const eyebrowMatch = /^([^:]+):\s*(.+)$/.exec(title)
+  const eyebrow = eyebrowMatch ? eyebrowMatch[1].trim() : ''
+  const heading = eyebrowMatch ? eyebrowMatch[2].trim() : title
+  let y = 42 * scale
+  const regions = { title: null, subtitle: null, body: null, bullets: null }
+
+  ctx.save()
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  if (eyebrow) {
+    ctx.fillStyle = REFERENCE_PALETTE.terra
+    ctx.font = `600 ${15 * scale}px 'Segoe UI', Arial, sans-serif`
+    ctx.fillText(eyebrow.toUpperCase(), x, y + 18 * scale)
+  }
+  y += 48 * scale
+
+  if (skipElement !== 'title' && heading) {
+    ctx.fillStyle = REFERENCE_PALETTE.ink
+    let headingCssSize = 46
+    let headingLines = []
+    for (let pass = 0; pass < 8; pass++) {
+      ctx.font = `600 ${headingCssSize * scale}px Georgia, 'Times New Roman', serif`
+      headingLines = wrapText(ctx, heading, right - x, ctx.font)
+      if (headingLines.length <= 2 || headingCssSize <= 32) break
+      headingCssSize = Math.max(32, headingCssSize * 0.9)
+    }
+    const headingStart = y
+    for (const line of headingLines) {
+      ctx.fillText(line, x, y + 42 * scale)
+      y += headingCssSize * scale * 1.02
+    }
+    regions.title = { x: x / cw, y: headingStart / ch, w: (right - x) / cw, h: (y - headingStart) / ch }
+  }
+
+  ctx.fillStyle = REFERENCE_PALETTE.ink
+  ctx.fillRect(x, y + 10 * scale, right - x, Math.max(1.5, 2 * scale))
+  y += 32 * scale
+
+  const hasAttachedVisuals = getAttachedImagesForSlide(entry).length > 0
+  const contentBottom = ch * (hasAttachedVisuals ? 0.76 : 0.90)
+  const availableHeight = Math.max(1, contentBottom - y)
+  const rowsTop = y
+  const rowCount = lines.length
+  const textX = x + 54 * scale
+  const textW = right - textX
+  const fontAt = (cssSize) => `${cssSize * scale}px 'Segoe UI', Arial, sans-serif`
+  let fontCssSize = 12
+  let measuredRows = []
+  let lowFont = 12
+  let highFont = 24
+  for (let pass = 0; pass < 10; pass++) {
+    const candidate = (lowFont + highFont) * 0.5
+    const fontSize = candidate * scale
+    const lineHeight = fontSize * 1.34
+    const rowPadding = 5 * scale
+    ctx.font = fontAt(candidate)
+    const candidateRows = lines.map((line) => wrapText(ctx, line.replace(/^[-*•]\s*/, ''), textW, ctx.font))
+    const needed = candidateRows.reduce((sum, row) => sum + row.length * lineHeight + rowPadding * 2, 0)
+    if (needed <= availableHeight) {
+      fontCssSize = candidate
+      measuredRows = candidateRows
+      lowFont = candidate
+    } else {
+      highFont = candidate
+    }
+  }
+  if (measuredRows.length === 0 && lines.length > 0) {
+    fontCssSize = 12
+    ctx.font = fontAt(fontCssSize)
+    measuredRows = lines.map((line) => wrapText(ctx, line.replace(/^[-*•]\s*/, ''), textW, ctx.font))
+  }
+  const fontSize = fontCssSize * scale
+  const lineHeight = fontSize * 1.34
+  const rowPadding = 5 * scale
+
+  for (let i = 0; i < lines.length; i++) {
+    const wrapped = measuredRows[i] || []
+    const rowHeight = wrapped.length * lineHeight + rowPadding * 2
+    ctx.fillStyle = REFERENCE_PALETTE.terra
+    ctx.font = `italic 600 ${24 * scale}px Georgia, 'Times New Roman', serif`
+    ctx.fillText(String(i + 1).padStart(2, '0'), x, y + rowPadding + 21 * scale)
+    ctx.fillStyle = REFERENCE_PALETTE.body
+    ctx.font = fontAt(fontCssSize)
+    let textY = y + rowPadding + fontSize
+    for (const line of wrapped) {
+      ctx.fillText(line, textX, textY)
+      textY += lineHeight
+    }
+    if (i < lines.length - 1) {
+      ctx.strokeStyle = REFERENCE_PALETTE.rule
+      ctx.lineWidth = Math.max(1, scale)
+      ctx.beginPath()
+      ctx.moveTo(x, y + rowHeight)
+      ctx.lineTo(right, y + rowHeight)
+      ctx.stroke()
+    }
+    y += rowHeight
+  }
+  if (lines.length > 0) {
+    regions.body = { x: x / cw, y: rowsTop / ch, w: (right - x) / cw, h: Math.min(1, (y - rowsTop) / ch) }
+  }
+
+  if (source && skipElement !== 'body' && skipElement !== 'bullets') {
+    ctx.fillStyle = REFERENCE_PALETTE.muted
+    const sourceCssSize = hasAttachedVisuals ? 9 : 12
+    ctx.font = `italic ${sourceCssSize * scale}px Georgia, 'Times New Roman', serif`
+    const sourceMaxWidth = hasAttachedVisuals ? (right - x) * 0.5 : right - x
+    const sourceLines = wrapText(ctx, source, sourceMaxWidth, ctx.font).slice(0, hasAttachedVisuals ? 3 : 2)
+    const sourceTop = ch - (sourceLines.length > 1 ? 42 : 20) * scale
+    for (let i = 0; i < sourceLines.length; i++) {
+      ctx.fillText(sourceLines[i], x, sourceTop + i * 16 * scale)
+    }
+  }
+  ctx.restore()
+  return regions
+}
+
 export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048, paperOnly = false, backgroundOnly = false, contentOnly = false, transmissionOnly = false, blurPx = 0, onImageReady = null, skipElement = null } = {}) {
   const safeW = Math.max(0.1, Number(w) || 5.5)
   const safeH = Math.max(0.1, Number(h) || 3.09375)
@@ -749,6 +997,21 @@ export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048
     ctx.drawImage(offscreen, 0, 0, cw, ch)
     ctx.restore()
     return { width: cw, height: ch, regions: {} }
+  }
+
+  // Markdown-driven presentation slides use the same visual system as the
+  // supplied HTML reference while retaining their original text and metadata.
+  if (Number.isInteger(entry?.n) && !Array.isArray(entry?.elements)) {
+    if (contentOnly) ctx.clearRect(0, 0, cw, ch)
+    else drawReferenceBackground(ctx, entry, cw, ch)
+    const regions = paperOnly || backgroundOnly
+      ? { title: null, subtitle: null, body: null, bullets: null }
+      : drawReferenceSlideContent(ctx, entry, cw, ch, scaleFactor, skipElement)
+    if (style.paperGrain && !contentOnly && !backgroundOnly && !paperOnly) {
+      ctx.fillStyle = ctx.createPattern(getPaperTextureTile(), 'repeat')
+      ctx.fillRect(0, 0, cw, ch)
+    }
+    return { width: cw, height: ch, regions }
   }
 
   if (contentOnly) ctx.clearRect(0, 0, cw, ch)

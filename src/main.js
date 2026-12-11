@@ -142,7 +142,7 @@ const params = {
   coneDrift: 0.3,
   bob: 0.08,
   ringSpeed: 1.0,
-  flyDuration: 1.8,
+  flyDuration: 1.2,
   flyEasing: 'smooth',
   paused: false,
 
@@ -158,7 +158,7 @@ const params = {
   // performance
   pixelRatio: Math.min(window.devicePixelRatio, 2),
   shadowMode: 'dynamic',
-  frameRateCap: 'auto',
+  frameRateCap: 60,
   shadowUpdatesInFlight: 'normal',
   slideFade: 'normal',
   shadowRes: 2048,
@@ -201,6 +201,11 @@ let refreshRateMeasured = false
 let refreshDivisor = 2
 let rafCallbackCount = 0
 let presentationLightTransitionActive = false
+let lastPresentationShadowRefresh = -Infinity
+let presentationShadowSettleAt = -1
+let presentationShadowAwaitingArrival = false
+const PRESENTATION_SHADOW_REFRESH_INTERVAL_MS = 50
+const PRESENTATION_SHADOW_SETTLE_DELAY_MS = 250
 let freezeShadowPassesThisFrame = false
 let shadowFreezeWasActive = false
 let perfFadeCpuMs = 0
@@ -266,6 +271,8 @@ function restoreSettings(target, saved) {
 }
 
 restoreSettings(params, storedSettings?.params)
+// Use the requested 60 fps cap even when an older saved profile says Auto.
+params.frameRateCap = 60
 // Terrain source is a deliberate per-session choice; saved parameters cannot
 // silently start an online DEM request when the presentation opens.
 params.source = 'noise'
@@ -380,8 +387,9 @@ function applyPendingSlideSyncWhenIdle() {
   }
   pendingSlideSync = false
   panels.syncSlides()
-  panels.prepareTextures()
   const activeIdx = presenter?.isOutro?.() ? -1 : (presenter?.getCurrentIndex?.() ?? -1)
+  panels.setResolutionWindow(activeIdx)
+  panels.prepareTextures()
   panels.updateOcclusionFades(camera, activeIdx, 1, params.slideFade !== 'off')
 }
 
@@ -616,13 +624,31 @@ const EASINGS = {
   glide: (t) => 1 - Math.pow(1 - t, 5), // quintic out
   linear: (t) => t,
 }
+function sampleRetargetCurve(out, from, to, startVelocity, t, duration) {
+  const t2 = t * t
+  const t3 = t2 * t
+  const h00 = 2 * t3 - 3 * t2 + 1
+  const h10 = t3 - 2 * t2 + t
+  const h01 = -2 * t3 + 3 * t2
+  return out.copy(from).multiplyScalar(h00)
+    .addScaledVector(startVelocity, h10 * duration)
+    .addScaledVector(to, h01)
+}
 const tween = {
   active: false,
+  retarget: false,
   t: 0,
+  duration: 1.2,
   p0: new THREE.Vector3(),
   p1: new THREE.Vector3(),
   t0: new THREE.Vector3(),
   t1: new THREE.Vector3(),
+  velocity: new THREE.Vector3(),
+  targetVelocity: new THREE.Vector3(),
+  startVelocity: new THREE.Vector3(),
+  startTargetVelocity: new THREE.Vector3(),
+  previousPosition: new THREE.Vector3(),
+  previousTarget: new THREE.Vector3(),
 }
 let selectedPoi = -1
 let fps = 60
@@ -636,12 +662,20 @@ hud3.lines.visible = params.surveyLines
 scene.add(hud3.group)
 
 function flyTo(pos, target) {
+  const retargeting = tween.active
   recordPerfEvent(1)
   introCamera.cancel()
-  slideIdle.departureActive = slideIdle.active && slideIdle.fade > 0 && slideIdle.amount > 0
-  if (slideIdle.departureActive) {
+  slideIdle.departureActive = !retargeting && slideIdle.active && slideIdle.fade > 0 && slideIdle.amount > 0
+  if (retargeting) {
+    tween.p0.copy(camera.position)
+    tween.t0.copy(controls.target)
+    tween.startVelocity.copy(tween.velocity)
+    tween.startTargetVelocity.copy(tween.targetVelocity)
+  } else if (slideIdle.departureActive) {
     tween.p0.copy(slideIdle.basePosition)
     tween.t0.copy(slideIdle.baseTarget)
+    tween.startVelocity.set(0, 0, 0)
+    tween.startTargetVelocity.set(0, 0, 0)
     getIdleOffset(
       slideIdle.departureOffset,
       slideIdle.basePosition,
@@ -656,12 +690,19 @@ function flyTo(pos, target) {
   } else {
     tween.p0.copy(camera.position)
     tween.t0.copy(controls.target)
+    tween.startVelocity.set(0, 0, 0)
+    tween.startTargetVelocity.set(0, 0, 0)
   }
+  tween.retarget = retargeting
   slideIdle.active = false
   slideFlightTarget = false
-  for (const panel of panels.getPanels()) {
+  slideFlightTargetIndex = -1
+  slideFlightWait = 0
+  for (let i = 0; i < panels.getPanels().length; i++) {
+    const panel = panels.getPanels()[i]
     if (panel.mesh.position.distanceToSquared(target) < 1e-6) {
       slideFlightTarget = true
+      slideFlightTargetIndex = i
       break
     }
   }
@@ -677,8 +718,17 @@ function flyTo(pos, target) {
   }
   tween.p1.copy(pos)
   tween.t1.copy(target)
+  tween.duration = Math.max(0.4, params.flyDuration)
+  if (retargeting) {
+    const maxCameraVelocity = tween.p0.distanceTo(tween.p1) * 1.25 / tween.duration
+    const maxTargetVelocity = tween.t0.distanceTo(tween.t1) * 1.25 / tween.duration
+    tween.startVelocity.clampLength(0, maxCameraVelocity)
+    tween.startTargetVelocity.clampLength(0, maxTargetVelocity)
+  }
   tween.t = 0
   tween.active = true
+  tween.previousPosition.copy(camera.position)
+  tween.previousTarget.copy(controls.target)
   slideIdle.followActive = false
 }
 
@@ -820,6 +870,8 @@ function followEditedSlide(index) {
 }
 
 let slideFlightTarget = false
+let slideFlightTargetIndex = -1
+let slideFlightWait = 0
 const _idleDirection = new THREE.Vector3()
 const _idleSide = new THREE.Vector3()
 const _idleOffset = new THREE.Vector3()
@@ -1498,10 +1550,11 @@ function syncResourceQr() {
     resourceQrState = state
     resourceQr?.classList.toggle('is-visible', state !== 'hidden')
     resourceQr?.classList.toggle('is-outro', state === 'outro')
+    resourceQr?.classList.toggle('is-slide', state === 'slide')
     resourceQr?.setAttribute('aria-hidden', state === 'hidden' ? 'true' : 'false')
   }
   const qrPanel = panels.getPanels()[panels.count - 1]
-  const showQrPanel = state === 'hidden'
+  const showQrPanel = state === 'hidden' && qrPanel?.presentationVisible !== false
   if (qrPanel?.mesh && qrPanel.mesh.visible !== showQrPanel) {
     qrPanel.mesh.visible = showQrPanel
   }
@@ -1509,6 +1562,7 @@ function syncResourceQr() {
     qrPanel.shadow.visible = showQrPanel
   }
 }
+let introPreviewsVisible = false
 const presenter = initPresenter({
   panels,
   flyTo,
@@ -1520,11 +1574,15 @@ const presenter = initPresenter({
   cone,
   params,
   onStartIntro: () => {
+    panels.setResolutionWindow(-1)
+    introPreviewsVisible = true
     openingTitle.setVariant('intro')
     introCamera.startIntro()
     syncResourceQr()
   },
   onStartOutro: () => {
+    panels.setResolutionWindow(-1, false)
+    introPreviewsVisible = false
     tween.active = false
     tour.active = false
     slideIdle.active = false
@@ -1535,6 +1593,8 @@ const presenter = initPresenter({
     syncResourceQr()
   },
   onReturnToIntro: () => {
+    panels.setResolutionWindow(-1, false)
+    introPreviewsVisible = false
     tween.active = false
     tour.active = false
     slideIdle.active = false
@@ -1618,7 +1678,7 @@ renderer.shadowMap.render = function (lights, shadowScene, shadowCamera) {
 
 function updateShadowFreezeForFrame() {
   const shouldFreeze = params.shadowUpdatesInFlight === 'frozen'
-    && (tween.active || tour.active || introCamera.active || presentationLightTransitionActive)
+    && (tween.active || tour.active || introCamera.active || presentationLightTransitionActive || presentationShadowSettleAt >= 0)
   freezeShadowPassesThisFrame = shouldFreeze
   if (shouldFreeze) {
     shadowFreezeWasActive = true
@@ -1807,10 +1867,29 @@ function tick(timestamp) {
     } else {
       const sunBlend = 1 - Math.exp(-3.5 * Math.max(0, dt))
       presentationSun.progress += (targetProgress - presentationSun.progress) * sunBlend
-      if (Math.abs(targetProgress - presentationSun.progress) < 0.0005) {
+      const lightStillMoving = Math.abs(targetProgress - presentationSun.progress) >= 0.0005
+      if (!lightStillMoving) {
         presentationSun.progress = targetProgress
-      } else if (sun.castShadow) {
-        renderer.shadowMap.needsUpdate = true
+      } else {
+        presentationShadowAwaitingArrival = true
+        presentationShadowSettleAt = -1
+        if (sun.castShadow && timestamp - lastPresentationShadowRefresh >= PRESENTATION_SHADOW_REFRESH_INTERVAL_MS) {
+          renderer.shadowMap.needsUpdate = true
+          lastPresentationShadowRefresh = timestamp
+        }
+      }
+      presentationLightTransitionActive = lightStillMoving
+      const cameraInTransit = tween.active || tour.active || (introCamera.active && !introCamera.introActive)
+      if (lightStillMoving || cameraInTransit) {
+        presentationShadowSettleAt = -1
+      } else if (presentationShadowAwaitingArrival && presentationShadowSettleAt < 0) {
+        presentationShadowSettleAt = timestamp + PRESENTATION_SHADOW_SETTLE_DELAY_MS
+      }
+      if (presentationShadowSettleAt >= 0 && timestamp >= presentationShadowSettleAt) {
+        if (sun.castShadow) renderer.shadowMap.needsUpdate = true
+        lastPresentationShadowRefresh = timestamp
+        presentationShadowSettleAt = -1
+        presentationShadowAwaitingArrival = false
       }
     }
     const p = presentationSun.progress
@@ -1818,9 +1897,10 @@ function tick(timestamp) {
     const el = THREE.MathUtils.lerp(14, 8, p) + Math.sin(p * Math.PI) * 35
     const warmth = Math.min(1, Math.pow(1 - p, 3) * 0.28 + Math.pow(p, 1.8) * 0.75)
     applySunAngles(az, el, warmth)
-      presentationLightTransitionActive = Math.abs(targetProgress - presentationSun.progress) >= 0.0005
   } else {
     presentationLightTransitionActive = false
+    presentationShadowSettleAt = -1
+    presentationShadowAwaitingArrival = false
     if (presentationSun.wasPresenting) {
       presentationSun.wasPresenting = false
       placeSun()
@@ -1834,6 +1914,14 @@ function tick(timestamp) {
   if (!frameStepFailed[2]) try {
   if (introCamera.update(dt)) {
     // Intro and outro movements are independent of slide flight timing.
+    if (introCamera.introActive
+      && presenter.getMode() === 'present'
+      && (presenter.getCurrentIndex() < 0 || presenter.isOutro())
+      && !introPreviewsVisible) {
+      panels.setResolutionWindow(-1)
+      introPreviewsVisible = true
+      syncResourceQr()
+    }
   } else if (tour.active) {
     tour.t = Math.min(1, tour.t + dt / params.tourDuration)
     const s = trapezoid(tour.t, 0.18)
@@ -1867,10 +1955,15 @@ function tick(timestamp) {
 
     if (arrived && angle < 0.001 && Math.abs(tour.bank) < 0.001) tour.active = false
   } else if (tween.active) {
-    tween.t = Math.min(1, tween.t + dt / params.flyDuration)
-    const e = EASINGS[params.flyEasing](tween.t)
-    camera.position.lerpVectors(tween.p0, tween.p1, e)
-    controls.target.lerpVectors(tween.t0, tween.t1, e)
+    tween.t = Math.min(1, tween.t + dt / tween.duration)
+    if (tween.retarget) {
+      sampleRetargetCurve(camera.position, tween.p0, tween.p1, tween.startVelocity, tween.t, tween.duration)
+      sampleRetargetCurve(controls.target, tween.t0, tween.t1, tween.startTargetVelocity, tween.t, tween.duration)
+    } else {
+      const e = EASINGS[params.flyEasing](tween.t)
+      camera.position.lerpVectors(tween.p0, tween.p1, e)
+      controls.target.lerpVectors(tween.t0, tween.t1, e)
+    }
     camera.lookAt(controls.target)
     if (slideIdle.departureActive) {
       slideIdle.departureElapsed += dt
@@ -1880,27 +1973,54 @@ function tick(timestamp) {
       if (fadeT >= 1) slideIdle.departureActive = false
     }
     if (tween.t >= 1) {
-      tween.active = false
-      slideIdle.departureActive = false
-      syncOrbitControlsAfterFlight()
-      recordPerfEvent(2)
-      if (slideFlightTarget) {
-        recordPerfEvent(3)
-        recordPerfEvent(4)
-        slideIdle.active = true
-        slideIdle.elapsed = 0
-        slideIdle.fade = 0
-        slideIdle.amount = params.idleMotion
-        slideIdle.basePosition.copy(camera.position)
-        slideIdle.baseTarget.copy(controls.target)
-        slideIdle.focusDistance = camera.position.distanceTo(controls.target)
-        slideIdle.followPosition.copy(slideIdle.basePosition)
-        slideIdle.followTarget.copy(slideIdle.baseTarget)
-        slideIdle.followUp.copy(camera.up)
-        slideIdle.followFocusDistance = slideIdle.focusDistance
-        slideIdle.followActive = false
+      const waitForSharpSlide = slideFlightTarget
+        && !panels.isFullResolutionReady(slideFlightTargetIndex)
+        && slideFlightWait < 0.24
+      if (waitForSharpSlide) {
+        // Buffer during the flight; if the GPU is still preparing the target
+        // at arrival, hold briefly while its preview remains visible.
+        slideFlightWait += dt
+        tween.velocity.set(0, 0, 0)
+        tween.targetVelocity.set(0, 0, 0)
+      } else {
+        tween.active = false
+        tween.retarget = false
+        tween.velocity.set(0, 0, 0)
+        tween.targetVelocity.set(0, 0, 0)
+        slideIdle.departureActive = false
+        syncOrbitControlsAfterFlight()
+        recordPerfEvent(2)
+        if (slideFlightTarget) {
+          recordPerfEvent(3)
+          recordPerfEvent(4)
+          slideIdle.active = true
+          slideIdle.elapsed = 0
+          slideIdle.fade = 0
+          slideIdle.amount = params.idleMotion
+          slideIdle.basePosition.copy(camera.position)
+          slideIdle.baseTarget.copy(controls.target)
+          slideIdle.focusDistance = camera.position.distanceTo(controls.target)
+          slideIdle.followPosition.copy(slideIdle.basePosition)
+          slideIdle.followTarget.copy(slideIdle.baseTarget)
+          slideIdle.followUp.copy(camera.up)
+          slideIdle.followFocusDistance = slideIdle.focusDistance
+          slideIdle.followActive = false
+        }
+        slideFlightTarget = false
+        slideFlightTargetIndex = -1
       }
-      slideFlightTarget = false
+    }
+    if (tween.active) {
+      if (tween.t >= 1) {
+        tween.velocity.set(0, 0, 0)
+        tween.targetVelocity.set(0, 0, 0)
+      } else {
+        const safeDt = Math.max(dt, 1e-4)
+        tween.velocity.subVectors(camera.position, tween.previousPosition).multiplyScalar(1 / safeDt)
+        tween.targetVelocity.subVectors(controls.target, tween.previousTarget).multiplyScalar(1 / safeDt)
+      }
+      tween.previousPosition.copy(camera.position)
+      tween.previousTarget.copy(controls.target)
     }
   } else {
     controls.update()
@@ -2063,6 +2183,12 @@ function tick(timestamp) {
     reportFrameStepError(13, error)
   }
   if (!frameStepFailed[9]) try {
+    // Keep the active slide crisp throughout a presentation flight. Autofocus
+    // follows the moving camera, but the depth-of-field pass can still blur the
+    // slide while its plane crosses the focus range; resume it after arrival.
+    const cameraInTransit = presenter.getMode() === 'present'
+      && (tween.active || tour.active || introCamera.active)
+    dofPass.enabled = params.bokehScale > 0 && !cameraInTransit
     composer.render(dt)
   } catch (error) {
     reportFrameStepError(9, error)
