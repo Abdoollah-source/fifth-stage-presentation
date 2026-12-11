@@ -13,10 +13,11 @@ const INTRO_LINES = [
 ]
 
 const OUTRO_LINES = [
-  { text: 'Special thanks to', gold: false },
-  { text: 'Dr. Nasreen', gold: true },
-  { text: 'and', gold: false },
-  { text: 'https://kaolti.github.io/monolith-terrain/', gold: false },
+  { text: 'Special thanks to', color: 'ivory' },
+  { text: 'Dr. Nasreen', color: 'gold' },
+  { text: 'and our fellow students', color: 'ivory' },
+  { text: 'Monolith Terrain', color: 'gray' },
+  { text: 'https://kaolti.github.io/monolith-terrain/', color: 'gray' },
 ]
 
 export function createOpeningTitle(scene, terrain, { onGeometryChange = () => {} } = {}) {
@@ -32,9 +33,21 @@ export function createOpeningTitle(scene, terrain, { onGeometryChange = () => {}
   })
 
   const goldMaterial = new THREE.MeshStandardMaterial({
-    color: 0xd4a22a,
+    color: 0xc99545,
     roughness: 0.26,
     metalness: 0.84,
+  })
+
+  const ivoryMaterial = new THREE.MeshStandardMaterial({
+    color: 0xf3ebdd,
+    roughness: 0.54,
+    metalness: 0.08,
+  })
+
+  const grayMaterial = new THREE.MeshStandardMaterial({
+    color: 0xbdb6aa,
+    roughness: 0.58,
+    metalness: 0.08,
   })
 
   let loadedFont = null
@@ -77,7 +90,7 @@ export function createOpeningTitle(scene, terrain, { onGeometryChange = () => {}
     const firstZ = -((lines.length - 1) * lineStepZ) * 0.5
 
     for (let i = 0; i < lines.length; i++) {
-      const { text, gold } = lines[i]
+      const { text, gold, color } = lines[i]
       const lineZ = firstZ + i * lineStepZ
 
       // Measure at baseSize first so long lines (e.g. URL) scale cleanly to fit
@@ -117,7 +130,15 @@ export function createOpeningTitle(scene, terrain, { onGeometryChange = () => {}
       geom.rotateX(-Math.PI / 2)
       drapeLineGeometry(geom, lineZ)
 
-      const mesh = new THREE.Mesh(geom, gold ? goldMaterial : darkMaterial)
+      const material = color === 'ivory'
+        ? ivoryMaterial
+        : color === 'gray'
+          ? grayMaterial
+          : gold || color === 'gold'
+            ? goldMaterial
+            : darkMaterial
+
+      const mesh = new THREE.Mesh(geom, material)
       mesh.position.z = lineZ
       mesh.castShadow = true
       mesh.receiveShadow = true
