@@ -83,8 +83,13 @@ const CARD_FRAGMENT_SHADER = /* glsl */ `
     vec2 texUv = uvCentered + 0.5;
 
     vec3 imgColor = vec3(0.09, 0.11, 0.15);
+    float textureAlpha = 1.0;
     if (uHasMap > 0.5) {
-      imgColor = texture2D(uMap, clamp(texUv, 0.001, 0.999)).rgb;
+      vec4 texel = texture2D(uMap, clamp(texUv, 0.001, 0.999));
+      textureAlpha = texel.a;
+      imgColor = textureAlpha > 0.001
+        ? clamp(texel.rgb / textureAlpha, 0.0, 1.0)
+        : vec3(0.09, 0.11, 0.15);
     }
 
     float edgeDist = clamp(-d / min(halfSize.x, halfSize.y), 0.0, 1.0);
@@ -116,7 +121,9 @@ const CARD_FRAGMENT_SHADER = /* glsl */ `
       color += vec3(0.88, 0.98, 1.0) * sheenAlpha;
     }
 
-    gl_FragColor = vec4(color, alpha * uOpacity);
+    float finalAlpha = alpha * textureAlpha * uOpacity;
+    if (finalAlpha <= 0.001) discard;
+    gl_FragColor = vec4(color, finalAlpha);
   }
 `
 
@@ -384,15 +391,14 @@ function computeCollageSlots(count, slideW, slideH, aspects = []) {
   return buildTwoRow(Math.ceil(count / 2))
 }
 
-function computeDockSlots(count, slideW, slideH, slideNumber = 0) {
+function computeDockSlots(count, slideW, slideH) {
   const marginR = slideW * 0.025
-  const marginB = slideH * 0.045
-  const tileSize = Math.min(slideH * 0.10, (slideW * 0.46) / Math.max(1, count))
-  const tileGap = tileSize * 0.20
-  const radius = tileSize * 0.22
+  const marginB = slideH * 0.055
+  const tileGap = slideH * 0.012
+  const tileSize = Math.min(slideH * 0.05, (slideW * 0.46 - Math.max(0, count - 1) * tileGap) / Math.max(1, count))
+  const radius = tileSize * 0.5
   const rightEdge = slideW * 0.5 - marginR
-  const slideFourNudge = slideNumber === 4 ? slideH * 0.02 : 0
-  const centerY = -slideH * 0.5 + marginB + tileSize * 0.5 - slideFourNudge
+  const centerY = -slideH * 0.5 + marginB + tileSize * 0.5
   const totalW = count * tileSize + Math.max(0, count - 1) * tileGap
   const startX = rightEdge - totalW + tileSize * 0.5
 
@@ -469,7 +475,7 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
   scrimMesh.visible = false
   root.add(scrimMesh)
 
-  const dockInfo = computeDockSlots(attachments.length, entry.w, entry.h, entry.n)
+  const dockInfo = computeDockSlots(attachments.length, entry.w, entry.h)
 
   const captionTex = createDockCaptionTexture(attachments.length, batches.length, renderer)
   if (onTextureUpload) captionTex.onUpdate = () => onTextureUpload(`slide ${entry.n} dock caption`)
@@ -601,7 +607,7 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
   })
 
   function updateLayoutSizes() {
-    const nextDock = computeDockSlots(attachments.length, entry.w, entry.h, entry.n)
+    const nextDock = computeDockSlots(attachments.length, entry.w, entry.h)
     scrimMesh.geometry.dispose()
     scrimMesh.geometry = new THREE.PlaneGeometry(entry.w, entry.h)
     const ch = entry.h * 0.055

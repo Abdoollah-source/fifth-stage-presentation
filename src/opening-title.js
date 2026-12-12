@@ -13,11 +13,11 @@ const INTRO_LINES = [
 ]
 
 const OUTRO_LINES = [
-  { text: 'Special thanks to', color: 'ivory' },
-  { text: 'Dr. Nasreen', color: 'gold' },
-  { text: 'and our fellow students', color: 'ivory' },
-  { text: 'Monolith Terrain', color: 'gray' },
-  { text: 'https://kaolti.github.io/monolith-terrain/', color: 'gray' },
+  { text: 'SPECIAL THANKS TO', color: 'ivory' },
+  { text: 'DR. Nasreen', color: 'gold' },
+  { text: 'our fellow student', color: 'ivory' },
+  { text: 'and', color: 'ivory' },
+  { text: 'kaolti.github.io/monolith-terrain/', color: 'gray' },
 ]
 
 export function createOpeningTitle(scene, terrain, { onGeometryChange = () => {} } = {}) {

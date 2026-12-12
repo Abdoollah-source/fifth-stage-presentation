@@ -1543,14 +1543,11 @@ function syncResourceQr() {
     ? 'hidden'
     : presenter.isOutro()
       ? 'outro'
-      : presenter.getCurrentIndex() === panels.count - 1
-        ? 'slide'
-        : 'hidden'
+      : 'hidden'
   if (state !== resourceQrState) {
     resourceQrState = state
     resourceQr?.classList.toggle('is-visible', state !== 'hidden')
     resourceQr?.classList.toggle('is-outro', state === 'outro')
-    resourceQr?.classList.toggle('is-slide', state === 'slide')
     resourceQr?.setAttribute('aria-hidden', state === 'hidden' ? 'true' : 'false')
   }
   const qrPanel = panels.getPanels()[panels.count - 1]

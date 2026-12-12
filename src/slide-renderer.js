@@ -1041,9 +1041,9 @@ export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048
     return { width: cw, height: ch, regions: {} }
   }
 
-  // These five replacement slides preserve the exact edited PDF layout as
-  // panel artwork. Their related slide-05 figures remain separate floating
-  // image cards, and the static artwork carries no PDF hyperlink annotations.
+  // Numbered slide renders preserve the edited PDF layout as panel artwork.
+  // Related presentation images remain separate floating image cards, and
+  // raster artwork carries no PDF hyperlink annotations.
   if (
     Number.isInteger(entry?.n)
     && suppliedSlideRenderUrls.has(entry.n)
