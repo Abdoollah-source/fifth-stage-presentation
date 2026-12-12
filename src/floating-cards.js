@@ -384,14 +384,15 @@ function computeCollageSlots(count, slideW, slideH, aspects = []) {
   return buildTwoRow(Math.ceil(count / 2))
 }
 
-function computeDockSlots(count, slideW, slideH) {
+function computeDockSlots(count, slideW, slideH, slideNumber = 0) {
   const marginR = slideW * 0.045
   const marginB = slideH * 0.075
   const tileSize = Math.min(slideH * 0.115, (slideW * 0.46) / Math.max(1, count))
   const tileGap = tileSize * 0.20
   const radius = tileSize * 0.22
   const rightEdge = slideW * 0.5 - marginR
-  const centerY = -slideH * 0.5 + marginB + tileSize * 0.5
+  const slideFourNudge = slideNumber === 4 ? slideH * 0.03 : 0
+  const centerY = -slideH * 0.5 + marginB + tileSize * 0.5 - slideFourNudge
   const totalW = count * tileSize + Math.max(0, count - 1) * tileGap
   const startX = rightEdge - totalW + tileSize * 0.5
 
@@ -468,7 +469,7 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
   scrimMesh.visible = false
   root.add(scrimMesh)
 
-  const dockInfo = computeDockSlots(attachments.length, entry.w, entry.h)
+  const dockInfo = computeDockSlots(attachments.length, entry.w, entry.h, entry.n)
 
   const captionTex = createDockCaptionTexture(attachments.length, batches.length, renderer)
   if (onTextureUpload) captionTex.onUpdate = () => onTextureUpload(`slide ${entry.n} dock caption`)
@@ -600,7 +601,7 @@ export function createSlideFloatingCards(panel, { renderer, onTextureUpload } = 
   })
 
   function updateLayoutSizes() {
-    const nextDock = computeDockSlots(attachments.length, entry.w, entry.h)
+    const nextDock = computeDockSlots(attachments.length, entry.w, entry.h, entry.n)
     scrimMesh.geometry.dispose()
     scrimMesh.geometry = new THREE.PlaneGeometry(entry.w, entry.h)
     const ch = entry.h * 0.055
