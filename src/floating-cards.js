@@ -385,13 +385,13 @@ function computeCollageSlots(count, slideW, slideH, aspects = []) {
 }
 
 function computeDockSlots(count, slideW, slideH, slideNumber = 0) {
-  const marginR = slideW * 0.045
-  const marginB = slideH * 0.075
-  const tileSize = Math.min(slideH * 0.115, (slideW * 0.46) / Math.max(1, count))
+  const marginR = slideW * 0.025
+  const marginB = slideH * 0.045
+  const tileSize = Math.min(slideH * 0.10, (slideW * 0.46) / Math.max(1, count))
   const tileGap = tileSize * 0.20
   const radius = tileSize * 0.22
   const rightEdge = slideW * 0.5 - marginR
-  const slideFourNudge = slideNumber === 4 ? slideH * 0.03 : 0
+  const slideFourNudge = slideNumber === 4 ? slideH * 0.02 : 0
   const centerY = -slideH * 0.5 + marginB + tileSize * 0.5 - slideFourNudge
   const totalW = count * tileSize + Math.max(0, count - 1) * tileGap
   const startX = rightEdge - totalW + tileSize * 0.5
