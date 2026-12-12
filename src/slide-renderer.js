@@ -1,6 +1,48 @@
 import { getCachedImage, getAttachedImagesForSlide, loadImageAsset } from './asset-store.js'
 import cinzelSemiBoldUrl from './fonts/Cinzel-SemiBold.ttf'
 
+const suppliedSlideRenderModules = import.meta.glob('../resources/slide-renders/slide-*.png', {
+  eager: true,
+  import: 'default',
+})
+const suppliedSlideRenderUrls = new Map(
+  Object.entries(suppliedSlideRenderModules)
+    .map(([path, url]) => {
+      const match = /slide-(\d+)\.png$/i.exec(path)
+      return match ? [Number(match[1]), url] : null
+    })
+    .filter(Boolean),
+)
+const suppliedSlideRenderImages = new Map()
+
+function drawSuppliedSlideRender(ctx, entry, cw, ch, onImageReady) {
+  const slideNumber = Number(entry?.n)
+  const url = suppliedSlideRenderUrls.get(slideNumber)
+  if (!url || typeof Image === 'undefined') return false
+
+  let record = suppliedSlideRenderImages.get(slideNumber)
+  if (!record) {
+    const image = new Image()
+    record = { image, callbacks: new Set() }
+    image.onload = () => {
+      for (const callback of record.callbacks) callback()
+      record.callbacks.clear()
+    }
+    image.onerror = () => record.callbacks.clear()
+    suppliedSlideRenderImages.set(slideNumber, record)
+    image.src = url
+  }
+
+  if (!record.image.complete || !record.image.naturalWidth) {
+    if (onImageReady) record.callbacks.add(onImageReady)
+    return false
+  }
+
+  ctx.clearRect(0, 0, cw, ch)
+  ctx.drawImage(record.image, 0, 0, cw, ch)
+  return true
+}
+
 let paperTextureTile = null
 let cinzelLoaded = false
 const pendingFontCallbacks = new Set()
@@ -996,6 +1038,20 @@ export function renderSlideToCanvas(canvas, entry, w, h, { longSideTarget = 2048
     ctx.filter = `blur(${Math.max(1, Math.round(blurPx * scaleFactor))}px)`
     ctx.drawImage(offscreen, 0, 0, cw, ch)
     ctx.restore()
+    return { width: cw, height: ch, regions: {} }
+  }
+
+  // These five replacement slides preserve the exact edited PDF layout as
+  // panel artwork. Their related slide-05 figures remain separate floating
+  // image cards, and the static artwork carries no PDF hyperlink annotations.
+  if (
+    Number.isInteger(entry?.n)
+    && suppliedSlideRenderUrls.has(entry.n)
+    && !paperOnly
+    && !backgroundOnly
+    && !skipElement
+    && drawSuppliedSlideRender(ctx, entry, cw, ch, onImageReady)
+  ) {
     return { width: cw, height: ch, regions: {} }
   }
 
