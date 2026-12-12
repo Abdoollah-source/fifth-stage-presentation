@@ -79,7 +79,7 @@ accent-color: #63efff
 - Undiagnosed chronic or acute pelvic pain (note: ~40% of diagnostic laparoscopies for chronic pelvic pain find no cause).
 - Suspected endometriosis: ESHRE 2022 recommends imaging in the diagnostic work-up and considering laparoscopy when imaging is negative or empirical treatment has failed or is inappropriate; Ten Teachers still describes visual laparoscopy as the gold standard.
 - Fertility work-up: use hysterosalpingography (HSG), or HyCoSy where available, to screen for tubal occlusion when pelvic comorbidity is not suspected; offer laparoscopy and dye when risks such as PID, previous ectopic pregnancy, or endometriosis warrant assessment of other pelvic pathology at the same time (NICE NG257).
-- Severe pelvic inflammatory disease (PID) with ongoing illness despite treatment: consider laparoscopy when conservative management fails after 24–48 hours (for example, suspected tubo-ovarian abscess).
+- Severe PID failing conservative treatment after 24–48 hours: consider laparoscopy, especially for suspected tubo-ovarian abscess.
 Sources: [1: Ch 7, 9, 11, 17], [16], [28]
 
 ---
